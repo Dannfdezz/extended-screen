@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>StreamStretch · Visor local</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f6f7;font:16px/1.5 system-ui;background:#090c11}main,#screen{position:fixed;inset:0;overflow:hidden}main{display:grid;place-items:center;background:radial-gradient(ellipse at 70% 8%,#193732,transparent 58%),#0c1016;padding:20px;overflow:auto}article{width:min(100%,520px)}small{font-size:12px;letter-spacing:2px;color:#89eed3;font-weight:700}h1{font-size:clamp(36px,7vw,58px);letter-spacing:-.06em;line-height:1.04;margin:16px 0 24px}p{color:#bec6d0}strong{color:white}button,select{cursor:pointer;background:#202733;border:1px solid #ffffff24;border-radius:10px;padding:10px 14px;color:#fff;font:600 14px system-ui}button:hover,select:hover{background:#364152}.go{background:#87f0cd;color:#0b2120}.go:hover{background:#adffe4}#start{font-size:17px;padding:15px 26px;margin-top:8px}footer{font-size:13px;color:#98a3b2;margin-top:14px}#msg{color:#ffce85}#screen{background:#000;touch-action:none}video{position:absolute;object-fit:fill;max-width:none;pointer-events:none}nav,#tip{position:absolute;left:50%;transform:translateX(-50%);border:1px solid #ffffff28;border-radius:14px;background:#0b1019ed;max-width:96vw;padding:9px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px;width:max-content;transition:opacity .2s}nav{bottom:16px}#tip{top:12px;padding:8px 16px;font-size:14px;text-align:center}#stop{color:#ffa7a7}#box{position:absolute;border:2px solid #86ffd6;box-shadow:0 0 0 5000px #0008;pointer-events:none}#screen.quiet{cursor:none}.quiet nav,.quiet #tip,.drawing nav{opacity:0;pointer-events:none}.drawing{cursor:crosshair;user-select:none}[hidden]{display:none!important}
+</style>
+<main id="intro"><article>
+<small>STREAMSTRETCH &nbsp; / &nbsp; VISOR LOCAL</small>
+<h1>Tu directo a todo el ancho</h1>
+<p>Abre el directo de tu amigo en <strong>pantalla completa en Yapfast</strong>. Vuelve aquí con <strong>Alt + Tab</strong> y deja Yapfast abierto.</p>
+<p>Pulsa el botón y elige <strong>Ventana → Yapfast → Compartir</strong>. Si quedan bordes, usa <strong>Marcar zona</strong> y dibuja un rectángulo sobre el juego.</p>
+<button class="go" id="start">Elegir ventana de Yapfast →</button>
+<footer>El vídeo se procesa en tu equipo. El audio sigue en Yapfast.<br>Sin grabación ni envío a Internet.</footer><p id="msg" role="status"></p>
+</article></main>
+<section id="screen" hidden>
+<video muted autoplay playsinline id="v"></video><div id="box" hidden></div>
+<div id="tip" role="status"></div>
+<nav>
+<select id="mode" aria-label="Formato original">
+<option value="auto">Automático</option><option value="4:3">4:3 · 1280 × 960</option>
+<option value="5:4">5:4 · 1280 × 1024</option><option value="1100">1100 × 1080</option>
+<option value="all">Sin recorte</option><option value="rect" disabled>Zona marcada</option></select>
+<button id="detect">Detectar barras</button><button id="mark">Marcar zona</button>
+<button id="full" class="go">Pantalla completa</button><button id="stop">Parar</button>
+</nav></section>
+<script>
+'use strict';
+const $=s=>document.getElementById(s), stage=$('screen'),v=$('v'),mode=$('mode'),box=$('box'),tip=$('tip');
+let stream=null, asleep, scan, marking=false, origin=null, old=null, area=[0,0,1,1];
+const ratios={'4:3':4/3,'5:4':5/4,'1100':1100/1080};
+function wake(){
+ stage.classList.remove('quiet');clearTimeout(asleep);
+ if(!marking)asleep=setTimeout(()=>{if(!marking)stage.classList.add('quiet')},3200);
+}
+function show(a,message){
+ area=a;const [x,y,w,h]=a;
+ Object.assign(v.style,{width:100/w+'%',height:100/h+'%',left:-100*x/w+'%',top:-100*y/h+'%'});
+ tip.textContent=message;wake();
+}
+function sides(ratio,w,h){const f=Math.min(1,ratio*h/w);return [(1-f)/2,0,f,1]}
+function detect(pix,w,h){
+ function dark(x){
+  let n=0,c=0;
+  for(let y=Math.floor(h*.12);y<h*.88;y+=2){
+    let i=(y*w+x)*4;n++;if(Math.max(pix[i],pix[i+1],pix[i+2])<=24)c++;
+  }
+  return c>=n*.93;
+ }
+ function edge(right){
+  let lit=0;for(let i=0;i<w*.39;i++){if(dark(right?w-1-i:i))lit=0;else if(++lit===3)return i-2}
+  return 0
+ }
+ const l=edge(false),r=edge(true);
+ if(Math.min(l,r)<w*.007 || Math.abs(l-r)>w*.018)return null;
+ const margin=(l+r)/2/w;return [margin,0,1-2*margin,1];
+}
+function adjust(){
+ clearTimeout(scan);
+ if(!v.videoWidth||marking)return;
+ const m=mode.value;
+ if(m==='rect')return;
+ if(m==='all')return show([0,0,1,1],'Sin recorte · Pulsa F para pantalla completa');
+ if(m!=='auto')return show(sides(ratios[m],v.videoWidth,v.videoHeight),'Formato de origen '+mode.selectedOptions[0].text+' · Pulsa F para pantalla completa');
+ if(v.readyState<2){scan=setTimeout(adjust,300);return}
+ let a=null;
+ try{
+  const c=document.createElement('canvas');c.width=Math.min(960,v.videoWidth);c.height=144;
+  const ctx=c.getContext('2d');ctx.drawImage(v,0,0,c.width,c.height);
+  a=detect(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+ }catch(e){}
+ show(a||[0,0,1,1],a?'Barras laterales detectadas · Pulsa F para pantalla completa':'Si ves franjas, elige el formato o pulsa Marcar zona');
+}
+function cancelMark(){
+ if(!marking)return;
+ marking=false;stage.classList.remove('drawing');origin=null;box.hidden=true;
+ show(old,'Selección cancelada');
+}
+function mark(){
+ if(marking)return cancelMark();
+ old=area;marking=true;stage.classList.add('drawing');show([0,0,1,1],'Arrastra de una esquina del juego a la opuesta, sin las franjas. Pulsa M para cancelar.');
+}
+function point(e){return [Math.max(0,Math.min(1,e.clientX/stage.clientWidth)),Math.max(0,Math.min(1,e.clientY/stage.clientHeight))]}
+function rect(e){const [x,y]=point(e),[a,b]=origin;return [Math.min(a,x),Math.min(b,y),Math.abs(a-x),Math.abs(b-y)]}
+stage.onpointerdown=e=>{
+ if(!marking||e.button!==0)return;
+ stage.setPointerCapture(e.pointerId);origin=point(e);
+};
+stage.onpointermove=e=>{
+ wake();if(!origin)return;
+ const [x,y,w,h]=rect(e);box.hidden=false;
+ Object.assign(box.style,{left:100*x+'%',top:100*y+'%',width:100*w+'%',height:100*h+'%'});
+};
+stage.onpointerup=e=>{
+ if(!origin)return;
+ const a=rect(e);cancelMark();
+ if(a[2]<.05||a[3]<.05)return;
+ mode.value='rect';show(a,'Zona ajustada · Pulsa F para pantalla completa');
+};
+stage.onpointercancel=cancelMark;
+async function full(){
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen()}
+ catch(e){tip.textContent='Pulsa F11 para ampliar el navegador';wake()}
+}
+document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa';wake()};
+function closeView(message=''){
+ clearTimeout(scan);cancelMark();
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=null;v.srcObject=null;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ stage.hidden=true;$('intro').hidden=false;$('msg').textContent=message;
+}
+$('start').onclick=async()=>{
+ $('msg').textContent='';$('start').disabled=true;
+ try{
+  if(!navigator.mediaDevices?.getDisplayMedia)return closeView('Extrae el ZIP y abre ABRIR.html en Chrome o Edge de escritorio.');
+  stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'window',frameRate:{ideal:60}},audio:false,selfBrowserSurface:'exclude',monitorTypeSurfaces:'exclude'});
+  const track=stream.getVideoTracks()[0],surface=track.getSettings().displaySurface;
+  if(surface && surface!=='window')return closeView('Elige la ventana de Yapfast en la pestaña Ventana para evitar el efecto espejo.');
+  track.onended=()=>closeView();v.srcObject=stream;mode.value='auto';
+  $('intro').hidden=true;stage.hidden=false;show([0,0,1,1],'Ajustando la imagen…');
+  await v.play();if(stream)scan=setTimeout(adjust,400);
+ }catch(e){closeView(e.name==='NotAllowedError'?'Selección cancelada. Vuelve a elegir la ventana.':'No se pudo abrir la captura. Deja Yapfast visible, sin minimizar, y vuelve a intentarlo.')}
+ finally{$('start').disabled=false}
+};
+v.onresize=()=>{if(stream&&!marking&&mode.value!=='rect'){clearTimeout(scan);scan=setTimeout(adjust,350)}};
+$('mark').onclick=mark;mode.onchange=adjust;$('detect').onclick=()=>{mode.value='auto';adjust()};
+$('stop').onclick=()=>closeView();$('full').onclick=full;
+stage.ondblclick=e=>{if(!marking&&e.target===stage)full()};
+document.onkeydown=e=>{
+ if(!stream||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+ const k=e.key.toLowerCase();
+ if(k==='m')mark();if(k==='escape')cancelMark();if(k==='f')full();if(k==='q')closeView();
+};
+window.onpagehide=()=>closeView();
+</script></html>
