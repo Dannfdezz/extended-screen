@@ -353,3 +353,39 @@ edit("call/corner.rs","    if let Some(viewers) = viewers {",'''    let viewers 
         Some(row![badge].extend(viewers).spacing(5).align_y(Alignment::Center).into())
     } else { viewers };
     if let Some(viewers) = viewers {''')
+
+# Defer the single click until the double-click gesture has had time to win.
+call="call/mod.rs"
+edit(call,"    pub focus: Option<Focus>,","    pub focus: Option<Focus>,\n    pending_grid: Option<std::time::Instant>,")
+edit(call,"    Focus(Option<usize>),","""    Focus(Option<usize>),
+    StreamClick,
+    ReturnToGrid(std::time::Instant, Focus, Option<String>),""")
+edit(call,"        Event::Focus(place) => {",'''        Event::StreamClick => {
+            let Some(focus) = app.call.focus.clone() else { return Task::none(); };
+            let room = voice.room.clone();
+            let stamp = std::time::Instant::now();
+            app.call.pending_grid = Some(stamp);
+            return Task::perform(
+                async { tokio::time::sleep(std::time::Duration::from_millis(330)).await },
+                move |_| Message::Call(Event::ReturnToGrid(stamp, focus.clone(), room.clone())),
+            );
+        }
+        Event::ReturnToGrid(stamp, focus, room) => {
+            if app.call.pending_grid == Some(stamp) {
+                app.call.pending_grid = None;
+                if !app.call.full && app.call.focus.as_ref() == Some(&focus)
+                    && voice.room == room && !app.call.stream_zoom.zoomed()
+                    && crate::call::stage::stage_shown(app) {
+                    crate::call::stage::focus_tile(app, None);
+                }
+            }
+            return Task::none();
+        }
+        Event::Focus(place) => {
+            app.call.pending_grid = None;''')
+edit(call,"        Event::Full(full) => {","        Event::Full(full) => {\n            app.call.pending_grid = None;")
+edit(stage,"        on_press = Message::Nothing;\n        tile = tile.on_double",'''        on_press = if matches!(slot, Slot::Stream(_) | Slot::OwnScreen)
+            && !full && !app.call.stream_zoom.zoomed() {
+            Message::Call(Event::StreamClick)
+        } else { Message::Nothing };
+        tile = tile.on_double''')
