@@ -1,0 +1,82 @@
+name: Yapfast directo para Windows (sin recompilar)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/portable-direct.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve the previously tested package
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49950984065
+          name: Yapfast-StreamStretch-Windows-x64
+          path: original
+      - name: Check both archives and put the executable at the top level
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inner = 'original/Yapfast-StreamStretch-Windows-x64.zip'
+          $source = 'original/Yapfast-0.5.1-source.zip'
+          foreach ($item in @($inner,$source)) {
+            $sum = (Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash
+            $leaf = Split-Path -Leaf $item
+            if (-not ((Get-Content 'original/SHA256SUMS.txt') -contains "$sum  $leaf")) { throw "Checksum mismatch for $leaf" }
+          }
+          Expand-Archive -LiteralPath $inner -DestinationPath unpack
+          $files = @(Get-ChildItem unpack -File -Recurse -Filter yapfast.exe)
+          if ($files.Count -ne 1) { throw 'Expected one yapfast.exe' }
+          $app = $files[0].Directory.FullName
+          $meta = Get-Content -Raw -LiteralPath (Join-Path $app 'BUILD.json') | ConvertFrom-Json
+          if ($meta.target -ne 'x86_64-pc-windows-msvc') { throw 'Wrong target' }
+          if ((Get-FileHash -LiteralPath $files[0].FullName).Hash -ne $meta.executable_sha256) { throw 'Unexpected binary' }
+          if ((Get-FileHash $source).Hash -ne $meta.source_archive_sha256) { throw 'Unexpected source' }
+          if (!(Test-Path -LiteralPath (Join-Path $app 'yapfast-plugins.exe') -PathType Leaf)) { throw 'Missing helper' }
+          Copy-Item -LiteralPath $app -Destination portable -Recurse
+          'Extrae todo en una carpeta nueva. Cierra Yapfast por completo y abre yapfast.exe en esa carpeta. Estirado automático, sin necesidad de instalar un plugin. Versión no oficial.' | Set-Content -Encoding utf8 -LiteralPath portable/ABRIR-PRIMERO.txt
+          'Fuentes de esta compilación en el paquete Fuentes-StreamStretch de https://github.com/Dannfdezz/extended-screen/actions/runs/${{ github.run_id }}' | Add-Content -LiteralPath portable/SOURCE.txt
+          Get-Item portable/yapfast.exe, portable/yapfast-plugins.exe | Select-Object Name,Length
+          Get-FileHash portable/yapfast.exe | Format-List
+      - name: Keep corresponding source available separately
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fuentes-StreamStretch
+          path: |
+            original/Yapfast-0.5.1-source.zip
+            original/StreamStretch.patch
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload the portable application directly
+        id: app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Yapfast-ABRIR-AQUI
+          path: portable/
+          compression-level: 5
+          if-no-files-found: error
+      - name: Download the exact uploaded zip and launch it in Windows
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.app.outputs.artifact-id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ID/zip" > final.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Expand-Archive -LiteralPath final.zip -DestinationPath checked
+          $exe = Get-Item -LiteralPath checked/yapfast.exe
+          if ((Get-FileHash -LiteralPath $exe.FullName).Hash -ne (Get-FileHash portable/yapfast.exe).Hash) { throw 'Checksum mismatch' }
+          if (!(Test-Path checked/yapfast-plugins.exe)) { throw 'Missing helper in final zip' }
+          Get-Item checked/yapfast.exe, checked/yapfast-plugins.exe | Select-Object Name,Length
+          Remove-Item Env:GH_TOKEN
+          $test = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList '--smoke-test' -Wait -PassThru
+          exit $test.ExitCode
