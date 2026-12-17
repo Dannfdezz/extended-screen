@@ -1,0 +1,19 @@
+StreamStretch 1.0 · Windows x64 · Versión no oficial para Yapfast
+
+INSTALACIÓN
+1. Extrae el ZIP completo en una carpeta nueva. Cierra Yapfast del todo, incluido el icono de la bandeja de Windows.
+2. En la carpeta Yapfast abre yapfast.exe. Deja los demás archivos juntos. No abras yapfast-plugins.exe. Si solo tienes la carpeta Plugin, usa el paquete completo de la ejecución «Yapfast + StreamStretch plugin (Windows x64)» de https://github.com/Dannfdezz/extended-screen/actions/workflows/build-plugin.yml.
+3. Ve a Settings → Plugins → Advanced → Install a plugin y elige Plugin/StreamStretch.wasm. Deja yapfast-plugin.json al lado. Si ya tenías la versión experimental 0.1 de StreamStretch, elimina solo ese plugin antiguo antes de instalar el nuevo.
+4. Activa StreamStretch en Installed. No hace falta activar Allow powerful plugins.
+5. Abre el directo de un amigo. Prueba Automático a pantalla completa con el zoom al 100 %. Para cambiarlo, usa el botón StreamStretch de la cabecera de la conversación o la configuración del plugin. Si estás a pantalla completa, sal para ver la cabecera.
+
+AJUSTES
+Automático ensancha sin recortar los directos horizontales más estrechos que 16:9 si caben en un visor más ancho. No aplica cambios a cámaras ni a tu pantalla compartida.
+Si el vídeo ya contiene las bandas negras, elige 4:3 (1280 × 960), 5:4 (1280 × 1024) o 1100 × 1080 según el juego. Estos modos recortan los márgenes de una señal más ancha. Un formato incorrecto puede cortar el juego. El ajuste se aplica a los directos recibidos. Vuelve a Automático al cambiar de directo.
+Original restaura las proporciones. También puedes desactivar el plugin completo en Installed.
+
+COMPATIBILIDAD
+Solo la compilación «Yapfast + StreamStretch plugin» lee este ajuste de vídeo. El cliente oficial permite usar el menú para guardar el visor local en HTML, que se abre en Chrome o Edge aparte. La primera compilación automática del proyecto lleva su propio estirado fijo y tampoco lee el ajuste. No instales este archivo como plugin de Vencord o BetterDiscord.
+El permiso files.save se usa solo al pulsar «Guardar visor local…» y elegir un destino. El plugin no necesita leer mensajes, grabar, enviar datos ni acceder a tu cuenta.
+La versión portátil usa por defecto los datos locales de Yapfast, por lo que puede compartir ajustes con tu instalación habitual. No copies sus archivos encima de la original.
+Fuente y licencia del parche (GPL-3.0-or-later, como Yapfast) y del plugin (GPL-3.0-or-later) en la carpeta Fuentes y en https://github.com/Dannfdezz/extended-screen/tree/main/plugin.
