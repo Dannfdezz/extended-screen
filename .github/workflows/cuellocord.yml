@@ -70,6 +70,24 @@ jobs:
           p.write_text(s)
           assert 'package / "CuelloCord.exe"' in s
           assert 'package / "CuelloCord-plugins.exe"' in s
+          # Preserve the original ICO colours in the shared client logo and taskbar.
+          raw=Path('assets/icons/app/yapfast.ico').read_bytes()
+          assert raw[6:8]==bytes([32,32]) and len(raw)==4286
+          svg=['<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="12 12 78 78"><g transform="translate(12 12) scale(2.4375)">']
+          for y in range(32):
+              for x in range(32):
+                  i=62+4*((31-y)*32+x)
+                  b,g,r,a=raw[i:i+4]
+                  if a:
+                      svg.append(f'<rect x="{x}" y="{y}" width="1" height="1" fill="#{r:02x}{g:02x}{b:02x}" fill-opacity="{a/255:.6f}"/>')
+          svg.append('</g></svg>')
+          for asset in ['ui/logo.svg','app/icon.svg']:
+              Path('assets/icons',asset).write_text(''.join(svg))
+          p=Path('crates/yapfast-iced-kit/src/icons.rs')
+          s=p.read_text()
+          needle='let canvas = match (drawn, replacement) {'
+          assert s.count(needle)==1
+          p.write_text(s.replace(needle,needle+'\n            (Drawn::Coloured(Icon::Logo, size, _) | Drawn::Tinted(Icon::Logo, size, _) | Drawn::Own(Icon::Logo, size), _) => canvas::svg_drawn(Icon::Logo.svg(), size),'))
           PY
       - name: Test the actual aspect-ratio predicate (Rust)
         working-directory: upstream
