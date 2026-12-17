@@ -40,7 +40,11 @@ jobs:
           git diff --check
           # Keep this custom build on the Development channel, not the official updater's stable channel.
           sed -i 's/^export YAPFAST_RELEASE=1$/unset YAPFAST_RELEASE/' scripts/build-windows
-          grep -q '^unset YAPFAST_RELEASE      - name: Test the actual aspect-ratio predicate (Rust)
+          grep -q '^unset YAPFAST_RELEASE$' scripts/build-windows
+          # Point the source notice to this custom build.
+          sed -i 's|f"https://github.com/yapfast/yapfast/releases/tag/v.*"|"https://github.com/Dannfdezz/extended-screen/actions"|' scripts/package-windows.py
+          grep -q 'https://github.com/Dannfdezz/extended-screen/actions' scripts/package-windows.py
+      - name: Test the actual aspect-ratio predicate (Rust)
         working-directory: upstream
         run: |
           python3 - <<'PY'
@@ -76,68 +80,6 @@ jobs:
           cp patches/StreamStretch.patch dist/
           cp README.md dist/
           (cd dist && sha256sum *.zip > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Yapfast-StreamStretch-Windows-x64
-          path: dist/
-          if-no-files-found: error
-          compression-level: 0
-
-  smoke:
-    needs: build
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: Yapfast-StreamStretch-Windows-x64
-          path: dist
-      - name: Smoke test portable executable
-        shell: pwsh
-        run: |
-          $dest = Join-Path $env:RUNNER_TEMP 'yapfast-streamstretch'
-          Expand-Archive 'dist/Yapfast-StreamStretch-Windows-x64.zip' -DestinationPath $dest
-          $exe = Get-ChildItem -LiteralPath $dest -Recurse -Filter yapfast.exe | Select-Object -First 1
-          if (-not $exe) { throw 'yapfast.exe was not packaged' }
-          $process = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
-          exit $process.ExitCode
- scripts/build-windows
-          # Point the package's source notice to this custom build, not the upstream release.
-          sed -i 's|f"https://github.com/yapfast/yapfast/releases/tag/v.*"|"https://github.com/Dannfdezz/extended-screen/actions"|' scripts/package-windows.py
-          grep -q 'https://github.com/Dannfdezz/extended-screen/actions' scripts/package-windows.py
-      - name: Test the actual aspect-ratio predicate (Rust)
-        working-directory: upstream
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          code = Path("crates/yapfast-iced/src/video.rs").read_text()
-          begin = code.index("fn should_stretch_stream(")
-          end = code.index("impl<M> Widget<M, Theme, Renderer> for Video", begin)
-          Path("/tmp/stream-stretch-tests.rs").write_text(code[begin:end])
-          PY
-          rustc --edition=2024 --test /tmp/stream-stretch-tests.rs -o /tmp/stream-stretch-tests
-          /tmp/stream-stretch-tests
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
-        with:
-          github_access_token: ${{ github.token }}
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/cargo-xwin
-          key: streamstretch-windows-x64-xwin-${{ hashFiles('upstream/nix/flake.lock') }}
-      - name: Build portable Windows x64 package
-        working-directory: upstream
-        run: nix develop path:./nix#windows --command scripts/build-windows discord --no-installer
-      - name: Gather portable package and source patch
-        shell: bash
-        run: |
-          mkdir -p dist
-          shopt -s nullglob
-          packages=(upstream/target/dist/discord/Yapfast-*-windows-x64.zip)
-          test "${#packages[@]}" -eq 1
-          cp "${packages[0]}" dist/Yapfast-StreamStretch-Windows-x64.zip
-          cp patches/StreamStretch.patch dist/
-          cp README.md dist/
-          (cd dist && sha256sum Yapfast-StreamStretch-Windows-x64.zip > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
         with:
           name: Yapfast-StreamStretch-Windows-x64
