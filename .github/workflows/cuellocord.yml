@@ -60,14 +60,16 @@ jobs:
                       t=t.replace('IconChoice::Default => Self::Default,','IconChoice::Default => image::load_from_memory_with_format(include_bytes!("../assets/icons/app/yapfast.ico"), ImageFormat::Ico).map(|img| Self::Custom(img.into_rgba8())).unwrap_or(Self::Default),')
                   if t!=s: p.write_text(t)
           p=Path('packaging/windows/yapfast.rc')
-          p.write_text(p.read_text().replace('Yapfast','CuelloCord').replace('CuelloCord.exe','CuelloCord.exe').replace('VALUE "ProductName"',r'VALUE "CompanyName", "CUELLO\0"'+'\n            VALUE "ProductName"'))
+          p.write_text(p.read_text().replace('Yapfast','CuelloCord').replace('yapfast.exe','CuelloCord.exe').replace('VALUE "ProductName"',r'VALUE "CompanyName", "CUELLO\0"'+'\n            VALUE "ProductName"'))
           p=Path('crates/yapfast-plugins/src/spawn.rs')
-          p.write_text(p.read_text().replace('CuelloCord-plugins.exe','CuelloCord-plugins.exe'))
+          p.write_text(p.read_text().replace('yapfast-plugins.exe','CuelloCord-plugins.exe'))
           p=Path('scripts/package-windows.py')
-          s=p.read_text().replace('package / "CuelloCord-plugins.exe"','package / "CuelloCord-plugins.exe"').replace('package / "CuelloCord.exe"','package / "CuelloCord.exe"')
+          s=p.read_text().replace('package / "yapfast-plugins.exe"','package / "CuelloCord-plugins.exe"').replace('package / "yapfast.exe"','package / "CuelloCord.exe"')
           s=s.replace('The source code of this build of Yapfast','CuelloCord by CUELLO. Modified 2026-12-17 (branding, icon and StreamStretch). Based on Yapfast')
-          s=s.replace('run-yapfast.cmd','CuelloCord.cmd').replace('CuelloCord.exe %*','CuelloCord.exe %*').replace('Double-click CuelloCord.exe','Double-click CuelloCord.exe').replace('Yapfast exited','CuelloCord exited').replace('Yapfast{edition}', 'CuelloCord{edition}')
+          s=s.replace('run-yapfast.cmd','CuelloCord.cmd').replace('yapfast.exe %*','CuelloCord.exe %*').replace('Double-click yapfast.exe','Double-click CuelloCord.exe').replace('Yapfast exited','CuelloCord exited').replace('Yapfast{edition}', 'CuelloCord{edition}')
           p.write_text(s)
+          assert 'package / "CuelloCord.exe"' in s
+          assert 'package / "CuelloCord-plugins.exe"' in s
           PY
       - name: Test the actual aspect-ratio predicate (Rust)
         working-directory: upstream
