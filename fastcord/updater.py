@@ -30,6 +30,11 @@ change(installer,'!program.with_file_name("unins000.exe").is_file()', '!program.
 change(installer,'folder.join("unins000.exe").is_file()', 'folder.join("unins000.exe").is_file() || folder.join("FastCord.cmd").is_file()')
 change(installer,'    let (installer, program, log) =','    let directory = quoted(program.parent()?)?;\n    let (installer, program, log) =')
 change(installer,'/NORESTART /CLOSEAPPLICATIONS /MERGETASKS=\\"!startonsignin\\" {log_switch}', '/NORESTART /NOCLOSEAPPLICATIONS /DIR={directory} {log_switch}')
+# Hide the progress window only for in-app updates. Manual setup stays interactive.
+change(installer, '/SILENT /SUPPRESSMSGBOXES', '/VERYSILENT /SUPPRESSMSGBOXES', 2)
+change(installer, r'/CLOSEAPPLICATIONS /MERGETASKS=\"!startonsignin\" /LOG=',
+       r'/NOCLOSEAPPLICATIONS /DIR=\"C:\\Users\\Jörg Müller\\AppData\\Local\\Programs\\FastCord\" /LOG=')
+assert '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR={directory}' in Path(installer).read_text()
 change(installer,'    signature::verify(&signature::KEYS, sums.as_bytes(), &signed, release)?;', '''    // A public key committed separately from the release, never taken from its assets.
     let key_url = format!("https://raw.githubusercontent.com/Dannfdezz/extended-screen/main/updates/keys/{}.pub", release.tag);
     let public = fetch_small(client, &key_url, 4096).await?;

@@ -257,7 +257,7 @@ jobs:
           Set-Content "$dest\FastCord.exe" 'previous build'
           Set-Content "$dest\profile-test.txt" 'keep'
           $setup = (Get-ChildItem release/*-setup.exe).FullName
-          $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`""
+          $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR=`"$dest`""
           if ($run.ExitCode -or (Get-Content "$dest\profile-test.txt") -ne 'keep') {throw 'Update failed'}
           foreach ($n in 'FastCord.exe','FastCord-plugins.exe','FastCord.cmd') {
             if ((Get-FileHash "$dest\$n").Hash -ne (Get-FileHash "portable\$n").Hash) {throw $n}
@@ -309,6 +309,6 @@ jobs:
         run: |
           set -euo pipefail
           tag="v1.0.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Tarjetas independientes para ver transmisiones y edición de roles en perfiles con permisos. Perfiles rápidos y vista previa en segundo plano en Voz y vídeo. Cambio de llamada sin confirmación opcional. Hasta 120 FPS en pantallas compatibles con codificación GPU. Si hay plugins pausados tras un cierre inesperado, revisa Ajustes → Plugins."
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Actualizar y reiniciar instalará las próximas versiones en segundo plano, sin la ventana de progreso del instalador. Al pasar desde una versión anterior todavía puede aparecer una última vez."
           gh api -X PUT "repos/$GH_REPO/contents/updates/keys/$tag.pub" -f branch=main -f message="Record update key for $tag [skip ci]" -f content="$(base64 -w0 "$RUNNER_TEMP/update.pub")" --silent
           gh release edit "$tag" --draft=false --latest
