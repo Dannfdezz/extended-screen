@@ -693,11 +693,11 @@ edit("menus.rs","        MenuAct::StreamAudio =>",'''        MenuAct::LivePrevie
         MenuAct::StreamAudio =>''')
 edit("call/popups/person.rs","            let submenu = super::share::live_quality_rows(voice);",'''            rows.push(MenuRow {
                 check: crate::controls::Check::Box(app.layout.prefs.keep_live_preview),
-                ..MenuRow::plain(MenuAct::LivePreviewToggle, "Real-time preview")
+                ..MenuRow::plain(MenuAct::LivePreviewToggle, tr("Real-time preview"))
             });
             let submenu = super::share::live_quality_rows(voice);''')
 edit("call/popups/share.rs","            check: Check::Box(voice.stream_audio != StreamAudio::Off),",'''            check: Check::Box(app.layout.prefs.keep_live_preview),
-            ..MenuRow::plain(MenuAct::LivePreviewToggle, "Real-time preview")
+            ..MenuRow::plain(MenuAct::LivePreviewToggle, tr("Real-time preview"))
         },
         MenuRow {
             check: Check::Box(voice.stream_audio != StreamAudio::Off),''')
