@@ -439,3 +439,39 @@ for code in ["es-ES","es-419"]:
             "Local Discord connection unavailable.":"Conexión local de Discord no disponible.",
         }.items():
             out.write(f'\nmsgid "FiveM · {en}"\nmsgstr "FiveM · {es}"\n')
+
+# Allow the explicit 1440p preset to upscale a desktop or window. Leave Source,
+# smaller presets, thumbnails, and the camera pipeline at their native limits.
+share="call/popups/share.rs"
+edit(share,"let supported = resolution == Resolution::Source","let supported = matches!(resolution, Resolution::Source | Resolution::P1440)")
+edit(share,"        resolution == Resolution::Source\n            || self","        matches!(resolution, Resolution::Source | Resolution::P1440)\n            || self")
+edit(share,"        if resolution == Resolution::Source\n            && let Some((width, height))",'''        if resolution == Resolution::P1440 && self.dimensions().is_some_and(|(w,h)| w < 2560 && h < 1440) {
+            return tr("1440p (upscaled)").into();
+        }
+        if resolution == Resolution::Source
+            && let Some((width, height))''')
+edit(share,"a_screen_disables_presets_above_its_height","a_screen_can_explicitly_request_upscaled_1440p")
+edit(share,"assert!(!share.supports(Resolution::P1440));","assert!(share.supports(Resolution::P1440));")
+edit(share,"assert_eq!(share.resolution(), Resolution::Source);","assert_eq!(share.resolution(), Resolution::P1440);")
+edit(share,"effective_resolution: Resolution::Source,","effective_resolution: Resolution::P1440,")
+edit(core/"discord_voice.rs","if resolution == crate::voice::Resolution::Source","if matches!(resolution, crate::voice::Resolution::Source | crate::voice::Resolution::P1440)")
+edit(worker,"pub const WATCH_WIDTH: u32 = 1920;","pub const WATCH_WIDTH: u32 = 2560;")
+edit(worker,"pub const WATCH_HEIGHT: u32 = 1080;","pub const WATCH_HEIGHT: u32 = 1440;")
+edit(worker,"fn i420(picture: &I420Buffer)",'''fn desktop_size(w: u32, h: u32, bounds: (u32,u32)) -> (u32,u32) {
+    if bounds != (2560,1440) || w == 0 || h == 0 || w >= bounds.0 || h >= bounds.1 {
+        return fit(w,h,bounds);
+    }
+    // Preserve aspect ratio and use even dimensions for I420 chroma.
+    let even = |n: u32| (n & !1).max(2);
+    if w * bounds.1 >= h * bounds.0 {
+        (bounds.0, even(h * bounds.0 / w))
+    } else {
+        (even(w * bounds.1 / h), bounds.1)
+    }
+}
+
+fn i420(picture: &I420Buffer)''')
+edit(worker,"let size = fit(width, height, sink.bounds);","let size = desktop_size(width, height, sink.bounds);")
+for code in ["es-ES","es-419"]:
+    with (Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po").open("a") as out:
+        out.write('\nmsgid "1440p (upscaled)"\nmsgstr "1440p (reescalado)"\n')
