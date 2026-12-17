@@ -96,66 +96,10 @@ for code in ["es-ES","es-419"]:
             data+='\n'+key+'\nmsgstr '+json.dumps(es,ensure_ascii=False)+'\n'
     p.write_text(data)
 
-# Screen IDs are backend-specific. Require every attached display to qualify.
-edit(ui.parent/"Cargo.toml",'["Win32_Globalization"]','["Win32_Globalization", "Win32_Graphics_Gdi"]')
-s="call/popups/share.rs"
-edit(s,"pub struct Share {","pub struct Share {\n    pub high_refresh: bool,")
-edit(s,"    let share = Share {","""    let mut share = Share {
-        high_refresh: app.layout.voice.gpu_encoding.unwrap_or(true) && high_refresh_desktop(),""")
-edit(s,"        let mut share = Share {","        let mut share = Share {\n            high_refresh: false,")
-edit(s,"impl Share {",'''#[cfg(not(windows))]
-fn high_refresh_desktop() -> bool { false }
-
-#[cfg(windows)]
-fn high_refresh_desktop() -> bool {
-    use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplayDevicesW, EnumDisplaySettingsW, DISPLAY_DEVICEW,
-        DEVMODEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, ENUM_CURRENT_SETTINGS,
-    };
-    let mut found = false;
-    for index in 0..64 {
-        let mut device = DISPLAY_DEVICEW::default();
-        device.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
-        // SAFETY: null selects adapters, and the sized output buffer lives through the call.
-        if unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut device, 0) } == 0 {
-            return found;
-        }
-        if device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 { continue; }
-        let mut mode = DEVMODEW::default();
-        mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-        // SAFETY: Windows supplied the terminated device name. No extra driver data is requested.
-        if unsafe { EnumDisplaySettingsW(device.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) } == 0
-            || mode.dmDisplayFrequency < 120 {
-            return false;
-        }
-        found = true;
-    }
-    false
-}
-
-impl Share {
-    fn fastcord_120(&self) -> bool {
-        self.high_refresh && matches!(self.pick.and_then(|i| self.sources.get(i)), Some(Source::Display(_)))
-    }
-
-    fn limit_rate(&mut self) {
-        if self.quality.fps > 60 && !self.fastcord_120() { self.quality.fps = 60; }
-    }
-''')
-edit(s,"    app.call.share = Some(share);","    share.limit_rate();\n    app.call.share = Some(share);")
-edit(s,"share.pick = Some(pick);","share.pick = Some(pick);\n                share.limit_rate();")
-edit(s,"share.quality.fps = fps;","share.quality.fps = fps;\n                share.limit_rate();")
-edit(s,"for fps in StreamQuality::FRAME_RATES {","for fps in StreamQuality::FRAME_RATES.into_iter().chain(share.fastcord_120().then_some(120)) {")
-edit(s,"let Some(share) = app.call.share.take() else {","let Some(mut share) = app.call.share.take() else {")
-edit(s,"            let picked = share.pick.and_then",'''            if share.quality.fps > 60 {
-                share.high_refresh = app.layout.voice.gpu_encoding.unwrap_or(true) && high_refresh_desktop();
-                share.limit_rate();
-            }
-            if share.switching && share.pick.is_some() && app.client.state().voice.quality.fps > 60
-                && (!share.fastcord_120() || !high_refresh_desktop()) {
-                app.client.dispatch(Action::Voice(Command::StreamFps(60)));
-            }
-            let picked = share.pick.and_then''')
+# One list for initial selection, live changes and the Discord command validator.
+edit(core/"voice.rs","pub const FRAME_RATES: [u32; 4] = [5, 15, 30, 60];",
+     "pub const FRAME_RATES: [u32; 5] = [5, 15, 30, 60, 120];")
+assert "pub const MOST_FPS: u32 = 120;" in (core/"stream_worker.rs").read_text()
 
 # Reuse the native stream tile with its viewer controls for every remote share.
 grid="call/stage/layout.rs"
