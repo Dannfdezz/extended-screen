@@ -309,6 +309,6 @@ jobs:
         run: |
           set -euo pipefail
           tag="v1.0.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Actualizar y reiniciar instalará las próximas versiones en segundo plano, sin la ventana de progreso del instalador. Al pasar desde una versión anterior todavía puede aparecer una última vez."
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Roles en el menú de voz y controles compactos en el perfil. Actualizar y reiniciar instalará las próximas versiones en segundo plano, sin la ventana de progreso del instalador. Al pasar desde una versión anterior todavía puede aparecer una última vez."
           gh api -X PUT "repos/$GH_REPO/contents/updates/keys/$tag.pub" -f branch=main -f message="Record update key for $tag [skip ci]" -f content="$(base64 -w0 "$RUNNER_TEMP/update.pub")" --silent
           gh release edit "$tag" --draft=false --latest

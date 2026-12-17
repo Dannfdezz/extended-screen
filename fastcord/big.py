@@ -261,20 +261,49 @@ edit(body,"    for role in &profile.roles {",'''    let set_role = |role: &str, 
     };
     for role in &current {''')
 edit(body,"text(role.name.as_str()).size(12).font(SEMIBOLD).color(ink)","text(role.name.clone()).size(12).font(SEMIBOLD).color(ink)")
-edit(body,"        chips = chips.push(chip);",'''        if roles.iter().any(|c| c.role.id == role.id && c.grantable) {
-            chips = chips.push(row![chip, button(text("−").size(14))
-                .padding([2, 6]).on_press(set_role(&role.id, false))].spacing(2));
-        } else {
-            chips = chips.push(chip);
-        }
+# Keep the role name inert. Only the small trailing cross removes a role.
+edit(body,"        let dot = role.color.map_or(faint, hex);",'''        let dot = role.color.map_or(faint, hex);
+        let remove = roles.iter().any(|c| c.role.id == role.id && c.grantable)
+            .then(|| button(text("×").size(14).color(faded(ink, 0.8)))
+                .padding([1, 4])
+                .style(move |_, status| button::Style {
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then(|| faded(ink, 0.16).into()),
+                    ..Default::default()
+                })
+                .on_press(set_role(&role.id, false)));''')
+edit(body,"text(role.name.clone()).size(12).font(SEMIBOLD).color(ink)\n            ]",
+          "text(role.name.clone()).size(12).font(SEMIBOLD).color(ink)\n            ]\n            .extend(remove.into_iter().map(Element::from))")
+edit(body,"            border: crate::style::edge(faded(ink, 0.2), chip_radius),",'''            background: Some(faded(ink, 0.055).into()),
+            border: crate::style::edge(faded(ink, 0.09), chip_radius),''')
+edit(body,"        chips = chips.push(chip);",'''        chips = chips.push(chip);
     }
     if roles.iter().any(|c| c.grantable && !c.held) {
         let open = ctx.profiles.role_picker.as_ref() == Some(&profile.id);
-        chips = chips.push(button(text(if open { "×" } else { "+" }).size(14))
-            .padding([2, 8]).on_press(Message::Profile(Event::RolePicker(profile.id.clone()))));
+        let quiet = move |_: &iced::Theme, status: button::Status| button::Style {
+            background: Some(faded(ink, if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                0.16
+            } else { 0.055 }).into()),
+            border: crate::style::edge(faded(ink, 0.09), chip_radius),
+            ..Default::default()
+        };
+        chips = chips.push(button(text(if open { "×" } else { "+" }).size(15).color(ink))
+            .padding([2, 8]).height(24).style(quiet)
+            .on_press(Message::Profile(Event::RolePicker(profile.id.clone()))));
         if open {
             for c in roles.iter().filter(|c| c.grantable && !c.held) {
-                chips = chips.push(button(text(format!("+ {}", c.role.name)).size(12))
-                    .padding([3, 6]).on_press(set_role(&c.role.id, true)));
+                chips = chips.push(button(text(format!("+ {}", c.role.name)).size(12).color(ink))
+                    .padding([3, 6]).style(quiet).on_press(set_role(&c.role.id, true)));
             }
         }''')
+
+# Resolve permissions and role IDs against the clicked voice room, even while
+# reading a different text channel. sub_act already dispatches to menu.voice.
+edit(members,"                self.voice_moderation(room, user, me, &mut choices);",'''                if self.state.discord_online && self.may_in_server(room, Permission::ManageRoles)
+                    && self.role_choices(room, user).iter().any(|c| c.grantable) {
+                    choices.push(MenuChoice::Roles);
+                }
+                self.voice_moderation(room, user, me, &mut choices);''')
+edit("call/popups/person.rs","if choice == C::MoveTo {","if matches!(choice, C::MoveTo | C::Roles) {")
+edit("person_menu.rs","MenuChoice::Roles => match (state.selected.as_deref(), user) {",
+     "MenuChoice::Roles => match (voice.map(|(room, _)| room).or(state.selected.as_deref()), user) {")
