@@ -108,13 +108,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          root="/opt/streamstretch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          root="/opt/cuellocord-x64"
           sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
           cp -a upstream "$root/yapfast"
           mkdir -p "$root"/{cargo,rustup,cache,tmp}
           echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
           test "$(git -C "$root/yapfast" rev-parse HEAD)" = 852b09e567f7d2748afa9ebba7039df9b82da631
           git -C "$root/yapfast" diff --check
+      # Stable paths keep Rust remap flags and native build outputs reusable.
+      # Never cache signed-in state, packaged ZIPs or the distribution folder.
+      - name: Reuse Rust dependencies and Windows SDK
+        id: deps
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            /opt/cuellocord-x64/cargo/registry/index
+            /opt/cuellocord-x64/cargo/registry/cache
+            /opt/cuellocord-x64/cargo/registry/src
+            /opt/cuellocord-x64/cargo/git
+            /opt/cuellocord-x64/cache/cargo-xwin
+            /opt/cuellocord-x64/yapfast/target/release
+            /opt/cuellocord-x64/yapfast/target/x86_64-pc-windows-msvc/release
+          key: cc-v1-linux-x64-msvc-1.100.1-${{ hashFiles('upstream/Cargo.lock', 'upstream/**/Cargo.toml', 'upstream/nix/flake.lock', 'upstream/scripts/release-env', 'upstream/scripts/build-windows') }}
+      - name: Report cache usage
+        run: |
+          echo "CuelloCord dependency cache hit = ${{ steps.deps.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Build portable Windows x64 package
         shell: bash
         run: |
