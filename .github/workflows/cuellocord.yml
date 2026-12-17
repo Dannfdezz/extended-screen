@@ -309,6 +309,6 @@ jobs:
         run: |
           set -euo pipefail
           tag="v1.0.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Resolución y FPS recibidos en cada directo que estés viendo en FastCord. Vuelve a la cuadrícula al primer clic sobre un avatar, una cámara o una transmisión ampliada. Eliminada la espera de 330 ms. Para entrar en pantalla completa usa el botón de la esquina."
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Vista previa en tiempo real desde el menú de tu transmisión y los controles de compartir pantalla. Resolución y FPS recibidos en cada directo que estés viendo en FastCord. Vuelve a la cuadrícula al primer clic sobre un avatar, una cámara o una transmisión ampliada. Eliminada la espera de 330 ms. Para entrar en pantalla completa usa el botón de la esquina."
           gh api -X PUT "repos/$GH_REPO/contents/updates/keys/$tag.pub" -f branch=main -f message="Record update key for $tag [skip ci]" -f content="$(base64 -w0 "$RUNNER_TEMP/update.pub")" --silent
           gh release edit "$tag" --draft=false --latest

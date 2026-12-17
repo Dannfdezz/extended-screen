@@ -679,3 +679,28 @@ edit("call/corner.rs","""    let viewers = if pip == Pip::Shared && size.width >
         _ => None,
     };
     let viewers = if size.width >= 310.0 && let Some(badge) = quality_badge {""")
+
+# Toggle the same persisted preference from either live menu.
+edit("menus.rs","    StreamAudio,","    LivePreviewToggle,\n    StreamAudio,")
+edit("menus.rs","        | MenuAct::StreamAudio","        | MenuAct::LivePreviewToggle\n        | MenuAct::StreamAudio")
+edit("menus.rs","        MenuAct::StreamAudio =>",'''        MenuAct::LivePreviewToggle => {
+            let on = ticked.unwrap_or(!app.layout.prefs.keep_live_preview);
+            app.layout.prefs.keep_live_preview = on;
+            crate::layout::store(app.client.root(), "keep_live_preview", on);
+            crate::call::stage::place_videos(app);
+            iced::Task::none()
+        }
+        MenuAct::StreamAudio =>''')
+edit("call/popups/person.rs","            let submenu = super::share::live_quality_rows(voice);",'''            rows.push(MenuRow {
+                check: crate::controls::Check::Box(app.layout.prefs.keep_live_preview),
+                ..MenuRow::plain(MenuAct::LivePreviewToggle, "Real-time preview")
+            });
+            let submenu = super::share::live_quality_rows(voice);''')
+edit("call/popups/share.rs","            check: Check::Box(voice.stream_audio != StreamAudio::Off),",'''            check: Check::Box(app.layout.prefs.keep_live_preview),
+            ..MenuRow::plain(MenuAct::LivePreviewToggle, "Real-time preview")
+        },
+        MenuRow {
+            check: Check::Box(voice.stream_audio != StreamAudio::Off),''')
+for code in ["es-ES","es-419"]:
+    with (Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po").open("a") as out:
+        out.write('\nmsgid "Real-time preview"\nmsgstr "Vista previa en tiempo real"\n')
