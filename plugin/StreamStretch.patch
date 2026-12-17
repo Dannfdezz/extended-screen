@@ -1,0 +1,235 @@
+diff --git a/crates/yapfast-plugins/src/tweaks.rs b/crates/yapfast-plugins/src/tweaks.rs
+--- a/crates/yapfast-plugins/src/tweaks.rs
++++ b/crates/yapfast-plugins/src/tweaks.rs
+@@ -9,9 +9,7 @@
+ //! plugins setting one point differently are a [`Conflict`], which names
+ //! both. See `docs/plugins/interface.md`.
+ //!
+-//! Points are added one at a time, as a behaviour is worth exposing; none is
+-//! listed yet, so every manifest's `tweaks` is refused point by point as
+-//! unknown, and `derive` always gives `None`.
++//! The StreamStretch build exposes an opt-in setting for remote videos.
+ 
+ use std::{collections::BTreeMap, sync::Arc};
+ 
+@@ -131,7 +129,10 @@
+ 
+ points! {
+     /// Yapfast's setting points, at their defaults unless a plugin sets them.
+-    pub struct Tweaks {}
++    pub struct Tweaks {
++        /// Enable a local aspect-ratio override for received Go Live streams.
++        "call.stream.stretch" => stream_stretch: bool = false, Kind::Bool;
++    }
+ }
+ 
+ /// A plugin's points after checking: those that apply, and those refused,
+@@ -287,7 +288,7 @@
+             derive::<Sample>(&[plugin("a", "{}")], &BTreeMap::new()).0,
+             None
+         );
+-        // Yapfast lists no points yet, so a manifest's are refused.
++        // Unknown settings are still refused.
+         let manifest = Manifest::parse(
+             r#"{ "api": 1, "id": "com.example.a", "name": "A", "tweaks": { "messages.attachments.mosaic": false } }"#,
+         )
+diff --git a/crates/yapfast-plugins/src/ui.rs b/crates/yapfast-plugins/src/ui.rs
+--- a/crates/yapfast-plugins/src/ui.rs
++++ b/crates/yapfast-plugins/src/ui.rs
+@@ -1163,6 +1163,8 @@
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub struct UiOverrides {
+     pub plugins: Vec<PluginName>,
++    /// None is stock. Zero is automatic. Positive ratios specify the active picture.
++    pub stream_stretch: Option<f32>,
+     /// One bit per [`Part`] hidden.
+     hidden: u16,
+     pub replaced: Vec<(Part, usize)>,
+diff --git a/crates/yapfast-core/src/application/plugins/page.rs b/crates/yapfast-core/src/application/plugins/page.rs
+--- a/crates/yapfast-core/src/application/plugins/page.rs
++++ b/crates/yapfast-core/src/application/plugins/page.rs
+@@ -761,7 +761,11 @@
+             plugins
+                 .interfaces()
+                 .iter()
+-                .any(|manifest| manifest.id == plugin && manifest.menus_follow_settings())
++                .any(|manifest| {
++                    manifest.id == plugin
++                        && (manifest.menus_follow_settings()
++                            || manifest.tweaks.contains_key("call.stream.stretch"))
++                })
+         })
+     }
+ 
+diff --git a/crates/yapfast-iced/src/app/mod.rs b/crates/yapfast-iced/src/app/mod.rs
+--- a/crates/yapfast-iced/src/app/mod.rs
++++ b/crates/yapfast-iced/src/app/mod.rs
+@@ -621,6 +621,7 @@
+                 .filter(|manifest| slots.is_off_here(&manifest.id))
+             {
+                 manifest.ui = None;
++                manifest.tweaks.remove("call.stream.stretch");
+             }
+         }
+         let before = (
+@@ -635,6 +636,23 @@
+             &self.client.app.plugin_colours(),
+             &self.layout.plugin_looks_off,
+         );
++        // The store lists only enabled plugins. Resolve the settings once per
++        // change, never while decoding or drawing a frame.
++        let stream_plugin = manifests.iter().find(|m| {
++            !self.layout.plugin_looks_off.contains(&m.id)
++                && m.tweaks.get("call.stream.stretch").and_then(|v| v.as_bool()) == Some(true)
++        });
++        if let Some(manifest) = stream_plugin {
++            let values = self.client.app.plugin_setting_values(&manifest.id);
++            let mode = values.as_ref()
++                .and_then(|v| v.get("format"))
++                .and_then(|v| v.as_str())
++                .unwrap_or("auto");
++            if let Some(ratio) = video::stream_format(mode) {
++                let ui = self.plugin_ui.get_or_insert_with(Default::default);
++                Arc::make_mut(ui).stream_stretch = Some(ratio);
++            }
++        }
+         crate::plugins_ui::keep_sizes(self.plugin_ui.as_deref(), &mut self.layout);
+         // The sidebar's header is built again, with or without its banner.
+         self.lists_shown = None;
+diff --git a/crates/yapfast-iced/src/call/stage/mod.rs b/crates/yapfast-iced/src/call/stage/mod.rs
+--- a/crates/yapfast-iced/src/call/stage/mod.rs
++++ b/crates/yapfast-iced/src/call/stage/mod.rs
+@@ -404,6 +404,8 @@
+         let video = Video::new(&app.video, key, Color::BLACK)
+             .scale(app.device_scale())
+             .zoom(zoom);
++        #[cfg(feature = "plugins")]
++        let video = video.stream_stretch(app.plugin_ui.as_deref().and_then(|ui| ui.stream_stretch));
+         let video = match corners {
+             Some((radius, behind)) => video.corners(radius, behind),
+             None => video,
+diff --git a/crates/yapfast-iced/src/video.rs b/crates/yapfast-iced/src/video.rs
+--- a/crates/yapfast-iced/src/video.rs
++++ b/crates/yapfast-iced/src/video.rs
+@@ -590,6 +590,7 @@
+     scale: f32,
+     /// A large stream's zoom.
+     zoom: crate::media_zoom::StreamZoom,
++    stretch: Option<f32>,
+ }
+ 
+ impl Video {
+@@ -602,6 +603,7 @@
+             corners: None,
+             scale: 1.0,
+             zoom: crate::media_zoom::StreamZoom::default(),
++            stretch: None,
+         }
+     }
+ 
+@@ -609,6 +611,11 @@
+     /// was made for.
+     pub fn scale(mut self, scale: f32) -> Self {
+         self.scale = scale.max(0.01);
++        self
++    }
++
++    pub fn stream_stretch(mut self, setting: Option<f32>) -> Self {
++        self.stretch = setting;
+         self
+     }
+ 
+@@ -670,6 +677,67 @@
+     })
+ }
+ 
++pub(crate) fn stream_format(mode: &str) -> Option<f32> {
++    match mode {
++        "auto" => Some(0.0),
++        "four" => Some(4.0 / 3.0),
++        "five" => Some(5.0 / 4.0),
++        "narrow" => Some(1100.0 / 1080.0),
++        _ => None,
++    }
++}
++
++/// Width of the whole decoded image in tile widths. A manual preset may
++/// deliberately clip encoded sidebars. Automatic mode never crops pixels.
++fn stream_width(key: &str, mode: Option<f32>, w: f32, h: f32, tw: f32, th: f32) -> Option<f32> {
++    let ratio = mode?;
++    if !key.starts_with("stream:") || w < h || h <= 0.0 || th <= 0.0 || tw <= 0.0 {
++        return None;
++    }
++    let source = w / h;
++    let viewport = tw / th;
++    if ratio == 0.0 {
++        return (source < 16.0 / 9.0 - 0.02 && viewport > source + 0.02).then_some(1.0);
++    }
++    if viewport <= ratio + 0.02 || source > 16.0 / 9.0 + 0.035 {
++        return None;
++    }
++    // A native narrow frame already fits. Allow rounding in decoded dimensions.
++    Some(if source > ratio + 0.02 { source / ratio } else { 1.0 })
++}
++
++#[cfg(test)]
++mod stream_stretch_tests {
++    use super::{stream_format, stream_width};
++
++    #[test]
++    fn auto_only_expands_received_landscape_video() {
++        let fit = |key, w, h| stream_width(key, stream_format("auto"), w, h, 1920.0, 1080.0);
++        for (w, h) in [(1280.0, 960.0), (1100.0, 1080.0), (1280.0, 1024.0)] {
++            assert_eq!(fit("stream:1", w, h), Some(1.0));
++            for key in ["own-screen", "camera", "1"] {
++                assert_eq!(fit(key, w, h), None);
++            }
++            assert_eq!(stream_width("stream:1", None, w, h, 1920.0, 1080.0), None);
++        }
++        assert_eq!(fit("stream:1", 1920.0, 1080.0), None);
++        assert_eq!(fit("stream:1", 720.0, 1280.0), None);
++        assert_eq!(stream_width("stream:1", Some(0.0), 1280.0, 960.0, 800.0, 600.0), None);
++        assert_eq!(stream_format("original"), None);
++    }
++
++    #[test]
++    fn manual_presets_clip_only_the_requested_side_margins() {
++        for (name, active_width) in [("four", 1440.0), ("five", 1350.0), ("narrow", 1100.0)] {
++            let mode = stream_format(name);
++            let scale = stream_width("stream:1", mode, 1920.0, 1080.0, 1920.0, 1080.0).unwrap();
++            assert!((scale * active_width - 1920.0).abs() < 0.01);
++            assert_eq!(stream_width("stream:1", mode, active_width, 1080.0, 1920.0, 1080.0), Some(1.0));
++            assert_eq!(stream_width("own-screen", mode, 1920.0, 1080.0, 1920.0, 1080.0), None);
++        }
++    }
++}
++
+ impl<M> Widget<M, Theme, Renderer> for Video {
+     fn size(&self) -> Size<Length> {
+         Size::new(Length::Fill, Length::Fill)
+@@ -733,6 +801,16 @@
+             iced::Point::new(x, y),
+             Size::new(drawn_width / pixels, drawn_height / pixels),
+         );
++        let stretch = stream_width(&self.key, self.stretch, width, height, tile_width, tile_height);
++        let picture = if let Some(factor) = stretch {
++            let wide = tile.width * factor;
++            Rectangle::new(
++                iced::Point::new(tile.x + (tile.width - wide) * 0.5, tile.y),
++                Size::new(wide, tile.height),
++            )
++        } else {
++            picture
++        };
+         // Closer, the part of it inside the tile.
+         let (picture, visible) = if self.zoom.zoomed() {
+             let picture = self.zoom.bounds(picture, tile);
+@@ -740,6 +818,8 @@
+                 return;
+             };
+             (picture, visible)
++        } else if stretch.is_some() {
++            (picture, tile)
+         } else {
+             (picture, picture)
+         };
