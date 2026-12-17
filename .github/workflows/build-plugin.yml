@@ -1,0 +1,168 @@
+name: Yapfast + StreamStretch plugin (Windows x64)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-plugin.yml'
+      - 'plugin/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streamstretch-plugin-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Check out this patch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out pinned upstream
+        uses: actions/checkout@v7
+        with:
+          repository: yapfast/yapfast
+          ref: 852b09e567f7d2748afa9ebba7039df9b82da631
+          path: upstream
+          persist-credentials: false
+      - name: Build and verify the actual StreamStretch Wasm plugin
+        run: |
+          python3 plugin/build.py dist/Plugin
+          node plugin/test.cjs dist/Plugin
+          cp plugin/LEEME.txt dist/
+          mkdir -p dist/Fuentes
+          cp plugin/{build.py,Visor.html,test.cjs,StreamStretch.patch} dist/Fuentes/
+      - name: Apply native renderer patch
+        working-directory: upstream
+        run: |
+          git apply --check ../plugin/StreamStretch.patch
+          git apply ../plugin/StreamStretch.patch
+          git diff --check
+          # Keep this custom build on the Development channel, not the official updater's stable channel.
+          sed -i 's/^export YAPFAST_RELEASE=1$/unset YAPFAST_RELEASE/' scripts/build-windows
+          grep -q '^unset YAPFAST_RELEASE$' scripts/build-windows
+          # Point the source notice to this custom build.
+          sed -i 's|f"https://github.com/yapfast/yapfast/releases/tag/v.*"|"https://github.com/Dannfdezz/extended-screen/actions"|' scripts/package-windows.py
+          grep -q 'https://github.com/Dannfdezz/extended-screen/actions' scripts/package-windows.py
+      - name: Test the actual aspect-ratio predicate (Rust)
+        working-directory: upstream
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          code = Path("crates/yapfast-iced/src/video.rs").read_text()
+          begin = code.index("pub(crate) fn stream_format(")
+          end = code.index("impl<M> Widget<M, Theme, Renderer> for Video", begin)
+          Path("/tmp/stream-stretch-tests.rs").write_text(code[begin:end])
+          PY
+          rustc --edition=2024 --test /tmp/stream-stretch-tests.rs -o /tmp/stream-stretch-tests
+          /tmp/stream-stretch-tests
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+        with:
+          github_access_token: ${{ github.token }}
+      - name: Stage sources and toolchains outside the runner home directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="/opt/streamstretch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cp -a upstream "$root/yapfast"
+          mkdir -p "$root"/{cargo,rustup,cache,tmp}
+          echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
+          test "$(git -C "$root/yapfast" rev-parse HEAD)" = 852b09e567f7d2748afa9ebba7039df9b82da631
+          git -C "$root/yapfast" diff --check
+      - name: Build portable Windows x64 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT/yapfast"
+          # Keep the original HOME and the upstream names_home validation.
+          # Compile from a neutral path, including the MSVC SDK and Rust sources.
+          nix develop path:./nix#windows --command env \
+            CARGO_HOME="$BUILD_ROOT/cargo" \
+            RUSTUP_HOME="$BUILD_ROOT/rustup" \
+            XDG_CACHE_HOME="$BUILD_ROOT/cache" \
+            XWIN_CACHE_DIR="$BUILD_ROOT/cache/cargo-xwin" \
+            TMPDIR="$BUILD_ROOT/tmp" \
+            bash -euc '
+              rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc --component clippy --component rustfmt --no-self-update
+              scripts/build-windows discord --no-installer
+            '
+      - name: Gather portable package and matching source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          shopt -s nullglob
+          out="$BUILD_ROOT/yapfast/target/dist/discord"
+          packages=("$out"/Yapfast-*-windows-x64.zip)
+          sources=("$out"/Yapfast-*-source.zip)
+          test "${#packages[@]}" -eq 1
+          test "${#sources[@]}" -eq 1
+          cp "${packages[0]}" dist/Yapfast-con-Plugin-StreamStretch-x64.zip
+          cp "${sources[0]}" dist/
+          python3 - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          folder = Path("dist")
+          with zipfile.ZipFile(folder / "Yapfast-con-Plugin-StreamStretch-x64.zip") as package:
+              assert package.testzip() is None
+              files = {Path(key).name: key for key in package.namelist()}
+              meta = json.loads(package.read(files["BUILD.json"]))
+              assert meta["target"] == "x86_64-pc-windows-msvc"
+              assert hashlib.sha256(package.read(files["yapfast.exe"])).hexdigest() == meta["executable_sha256"]
+              assert "yapfast-plugins.exe" in files
+              dest = folder / "Yapfast"
+              parent = Path(files["yapfast.exe"]).parent
+              for item in package.infolist():
+                  if item.is_dir():
+                      continue
+                  rel = Path(item.filename).relative_to(parent)
+                  assert not rel.is_absolute() and ".." not in rel.parts
+                  out = dest / rel
+                  out.parent.mkdir(parents=True, exist_ok=True)
+                  out.write_bytes(package.read(item))
+              assert (dest / "yapfast-plugins.exe").is_file()
+              assert hashlib.sha256((dest / "yapfast.exe").read_bytes()).hexdigest() == meta["executable_sha256"]
+          source = next(folder.glob("*-source.zip"))
+          assert hashlib.sha256(source.read_bytes()).hexdigest() == meta["source_archive_sha256"]
+          with zipfile.ZipFile(source) as archive:
+              video = next(p for p in archive.namelist() if p.endswith("crates/yapfast-iced/src/video.rs"))
+              assert b"stream_width(&self.key" in archive.read(video)
+              app = next(p for p in archive.namelist() if p.endswith("crates/yapfast-iced/src/app/mod.rs"))
+              assert b"call.stream.stretch" in archive.read(app)
+          (folder / "Yapfast-con-Plugin-StreamStretch-x64.zip").unlink()
+          PY
+          (cd dist && sha256sum *.zip Yapfast/*.exe Plugin/* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Yapfast-con-Plugin-StreamStretch-x64
+          path: dist/
+          if-no-files-found: error
+          compression-level: 5
+
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Yapfast-con-Plugin-StreamStretch-x64
+          path: dist
+      - name: Smoke test portable executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item -LiteralPath 'dist/Yapfast/yapfast.exe'
+          $plugin = Get-Content -Raw -LiteralPath 'dist/Plugin/yapfast-plugin.json' | ConvertFrom-Json
+          if (-not (Test-Path -LiteralPath (Join-Path 'dist/Plugin' $plugin.wasm))) { throw 'Missing plugin' }
+          if ($plugin.tweaks.'call.stream.stretch' -ne $true) { throw 'Missing stream setting' }
+          $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList '--smoke-test' -Wait -PassThru
+          exit $process.ExitCode
