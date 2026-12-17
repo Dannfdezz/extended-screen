@@ -638,3 +638,44 @@ edit(p,s,'''                    (*audio == StreamAudio::All).then_some(if cfg!(w
 for code in ["es-ES","es-419"]:
     with (Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po").open("a") as out:
         out.write('\nmsgid "Includes FastCord media, excludes this call"\nmsgstr "Incluye vídeos y audios de FastCord, excepto la llamada"\n')
+
+# Carry the decoder measurement with its own frame source, including secondary streams.
+frames=core/"frames.rs"
+edit(frames,"pub struct Frames {","""pub struct Frames {
+    received: Mutex<Option<(Instant,u32,u32,u32)>>,""")
+edit(frames,"            front: Mutex::new(2),","            received: Mutex::new(None),\n            front: Mutex::new(2),")
+edit(frames,"impl Frames {","""impl Frames {
+    pub(crate) fn record_received(&self,w:u32,h:u32,fps:u32) {
+        *self.received.lock().unwrap_or_else(|e|e.into_inner()) =
+            (w>0 && h>0).then_some((Instant::now(),w,h,fps));
+    }
+    pub fn received_quality(&self)->Option<(u32,u32,u32)> {
+        let (at,w,h,fps)=(*self.received.lock().unwrap_or_else(|e|e.into_inner()))?;
+        (at.elapsed()<Duration::from_secs(3)).then_some((w,h,fps))
+    }
+""")
+edit(core/"discord_voice.rs","WatchEvent::Report(Some(Report::Receiving(stats))) => {","""WatchEvent::Report(Some(Report::Receiving(stats))) => {
+                            if let Some(frames) = watches[at].shown(state).and_then(|watching| watching.frames.as_ref()) {
+                                frames.record_received(stats.width,stats.height,stats.fps);
+                            }""")
+edit(stage,'    let label = format!("{}×{}  ·  {} FPS", stats.width, stats.height, stats.fps);','''    quality_badge(stats.width,stats.height,stats.fps)
+}
+
+pub(super) fn incoming_badge(app:&App,user:&str)->Option<Element<'static, Message>> {
+    let source=app.client.state().voice.watching.iter().find(|w| w.user==user && !w.opening)?;
+    let (w,h,fps)=source.frames.as_ref()?.received_quality()?;
+    quality_badge(w,h,fps)
+}
+
+fn quality_badge(w:u32,h:u32,fps:u32)->Option<Element<'static, Message>> {
+    let label = format!("{w}×{h}  ·  {fps} FPS");''')
+for f,expr in [(stage,'stop.as_deref().and_then(|id|incoming_badge(app,id))'),("call/popout.rs",'match &popout.tile { Focus::Stream(id)=>stage::incoming_badge(app,id), _=>None }')]:
+    anchor="    if let Some(viewers) = viewers {\n        tile = tile.top_right(viewers);"
+    edit(f,anchor,"    if size.width >= 280.0 {\n        let incoming = "+expr+";\n        if let Some(badge)=incoming { tile=tile.top_right(badge); }\n    }\n"+anchor)
+edit("call/corner.rs","""    let viewers = if pip == Pip::Shared && size.width >= 310.0
+        && let Some(badge) = crate::call::stage::outgoing_badge(app) {""","""    let quality_badge = match pip {
+        Pip::Shared => crate::call::stage::outgoing_badge(app),
+        Pip::Watched(i) => voice.participants.get(i).and_then(|p| crate::call::stage::incoming_badge(app,&p.id)),
+        _ => None,
+    };
+    let viewers = if size.width >= 310.0 && let Some(badge) = quality_badge {""")
