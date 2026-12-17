@@ -92,6 +92,7 @@ jobs:
           PY
           python3 ../fastcord/prepare.py
           python3 ../fastcord/updater.py
+          python3 ../fastcord/big.py
           git add -f assets/translations/*/LC_MESSAGES/yapfast-ui.po
           git diff --check
       - name: Test the actual aspect-ratio predicate (Rust)
@@ -308,6 +309,6 @@ jobs:
         run: |
           set -euo pipefail
           tag="v1.0.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --generate-notes
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --notes "Perfiles rápidos y vista previa en segundo plano en Voz y vídeo. Cambio de llamada sin confirmación opcional. Hasta 120 FPS en pantallas compatibles con codificación GPU. Si hay plugins pausados tras un cierre inesperado, revisa Ajustes → Plugins."
           gh api -X PUT "repos/$GH_REPO/contents/updates/keys/$tag.pub" -f branch=main -f message="Record update key for $tag [skip ci]" -f content="$(base64 -w0 "$RUNNER_TEMP/update.pub")" --silent
           gh release edit "$tag" --draft=false --latest
