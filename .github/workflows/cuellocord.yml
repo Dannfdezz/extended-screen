@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/cuellocord.yml'
       - 'fastcord/**'
+      - 'patches/StreamStretch.patch'
 
 permissions:
   contents: read
@@ -38,9 +39,8 @@ jobs:
           git apply --check ../patches/StreamStretch.patch
           git apply ../patches/StreamStretch.patch
           git diff --check
-          # Keep this custom build on the Development channel, not the official updater's stable channel.
-          sed -i 's/^export YAPFAST_RELEASE=1$/unset YAPFAST_RELEASE/' scripts/build-windows
-          grep -q '^unset YAPFAST_RELEASE$' scripts/build-windows
+          scripts/set-version "1.0.${GITHUB_RUN_NUMBER}"
+          grep -q '^export YAPFAST_RELEASE=1$' scripts/build-windows
           # Point the source notice to this custom build.
           sed -i 's|f"https://github.com/yapfast/yapfast/releases/tag/v.*"|"https://github.com/Dannfdezz/extended-screen/actions"|' scripts/package-windows.py
           grep -q 'https://github.com/Dannfdezz/extended-screen/actions' scripts/package-windows.py
@@ -91,6 +91,7 @@ jobs:
           p.write_text(s.replace(needle,needle+'\n            (Drawn::Coloured(Icon::Logo, size, _) | Drawn::Tinted(Icon::Logo, size, _) | Drawn::Own(Icon::Logo, size), _) => canvas::svg_drawn(Icon::Logo.svg(), size),'))
           PY
           python3 ../fastcord/prepare.py
+          python3 ../fastcord/updater.py
           git add -f assets/translations/*/LC_MESSAGES/yapfast-ui.po
           git diff --check
       - name: Test the actual aspect-ratio predicate (Rust)
@@ -133,6 +134,7 @@ jobs:
             /opt/cuellocord-x64/cache/cargo-xwin
             /opt/cuellocord-x64/yapfast/target/release
             /opt/cuellocord-x64/yapfast/target/x86_64-pc-windows-msvc/release
+          restore-keys: cc-v1-linux-x64-msvc-1.100.1-
           key: cc-v1-linux-x64-msvc-1.100.1-${{ hashFiles('upstream/Cargo.lock', 'upstream/**/Cargo.toml', 'upstream/nix/flake.lock', 'upstream/scripts/release-env', 'upstream/scripts/build-windows') }}
       - name: Report cache usage
         run: |
@@ -227,3 +229,85 @@ jobs:
           if (-not $exe) { throw 'FastCord.exe was not packaged' }
           $process = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
           exit $process.ExitCode
+      - uses: actions/checkout@v7
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: FastCord-Portable
+          path: project/portable
+      - name: Build and verify in-place update
+        working-directory: project
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = "1.0.$env:GITHUB_RUN_NUMBER"
+          $c = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $c)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) {throw 'Installer compiler unavailable'}
+          }
+          New-Item -ItemType Directory -Path release | Out-Null
+          & $c /Qp "/DVersion=$v" fastcord/update.iss
+          if ($LASTEXITCODE) {throw 'ISCC failed'}
+          $dest = Join-Path $env:RUNNER_TEMP 'FastCord prueba ñ'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          Set-Content "$dest\FastCord.exe" 'previous build'
+          Set-Content "$dest\profile-test.txt" 'keep'
+          $setup = (Get-ChildItem release/*-setup.exe).FullName
+          $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`""
+          if ($run.ExitCode -or (Get-Content "$dest\profile-test.txt") -ne 'keep') {throw 'Update failed'}
+          foreach ($n in 'FastCord.exe','FastCord-plugins.exe','FastCord.cmd') {
+            if ((Get-FileHash "$dest\$n").Hash -ne (Get-FileHash "portable\$n").Hash) {throw $n}
+          }
+          $app = Start-Process "$dest\FastCord.exe" -Wait -PassThru -ArgumentList '--smoke-test'
+          if ($app.ExitCode) {throw 'Updated client failed'}
+          if ((Get-Content "$dest\BUILD.json" -Raw | ConvertFrom-Json).version -ne $v) {throw 'Wrong build'}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FastCord-Setup
+          path: project/release/*.exe
+          if-no-files-found: error
+  publish:
+    needs: smoke
+    if: github.ref == 'refs/heads/main' && github.repository == 'Dannfdezz/extended-screen'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: FastCord-Setup
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: FastCord-Windows-x64
+          path: bundle
+      - name: Sign release checksums and verify integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          cp bundle/*.zip release/
+          cd release
+          test -s "FastCord-1.0.${GITHUB_RUN_NUMBER}-windows-x64-setup.exe"
+          sha256sum *.zip *.exe > SHA256SUMS.txt
+          key="$RUNNER_TEMP/sign.key"
+          trap 'rm -f "$key"' EXIT
+          minisign -G -W -p "$RUNNER_TEMP/update.pub" -s "$key"
+          minisign -S -s "$key" -m SHA256SUMS.txt -t "FastCord v1.0.${GITHUB_RUN_NUMBER} SHA256SUMS.txt"
+          minisign -V -p "$RUNNER_TEMP/update.pub" -m SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish tested Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --draft --title "FastCord $tag" --generate-notes
+          gh api -X PUT "repos/$GH_REPO/contents/updates/keys/$tag.pub" -f branch=main -f message="Record update key for $tag [skip ci]" -f content="$(base64 -w0 "$RUNNER_TEMP/update.pub")" --silent
+          gh release edit "$tag" --draft=false --latest
