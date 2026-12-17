@@ -59,27 +59,66 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
         with:
           github_access_token: ${{ github.token }}
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/cargo-xwin
-          key: streamstretch-windows-x64-xwin-${{ hashFiles('upstream/nix/flake.lock') }}
-      - name: Build portable Windows x64 package
-        working-directory: upstream
-        run: nix develop path:./nix#windows --command scripts/build-windows discord --no-installer
-      - name: Gather portable package and source patch
+      - name: Stage sources and toolchains outside the runner home directory
         shell: bash
         run: |
+          set -euo pipefail
+          root="/opt/streamstretch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cp -a upstream "$root/yapfast"
+          mkdir -p "$root"/{cargo,rustup,cache,tmp}
+          echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
+          test "$(git -C "$root/yapfast" rev-parse HEAD)" = 852b09e567f7d2748afa9ebba7039df9b82da631
+          git -C "$root/yapfast" diff --check
+      - name: Build portable Windows x64 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT/yapfast"
+          # Keep the original HOME and the upstream names_home validation.
+          # Compile from a neutral path, including the MSVC SDK and Rust sources.
+          nix develop path:./nix#windows --command env \
+            CARGO_HOME="$BUILD_ROOT/cargo" \
+            RUSTUP_HOME="$BUILD_ROOT/rustup" \
+            XDG_CACHE_HOME="$BUILD_ROOT/cache" \
+            XWIN_CACHE_DIR="$BUILD_ROOT/cache/cargo-xwin" \
+            TMPDIR="$BUILD_ROOT/tmp" \
+            bash -euc '
+              rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc --component clippy --component rustfmt --no-self-update
+              scripts/build-windows discord --no-installer
+            '
+      - name: Gather portable package and matching source
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p dist
           shopt -s nullglob
-          packages=(upstream/target/dist/discord/Yapfast-*-windows-x64.zip)
+          out="$BUILD_ROOT/yapfast/target/dist/discord"
+          packages=("$out"/Yapfast-*-windows-x64.zip)
+          sources=("$out"/Yapfast-*-source.zip)
           test "${#packages[@]}" -eq 1
-          cp "${packages[0]}" dist/Yapfast-StreamStretch-Windows-x64.zip
-          sources=(upstream/target/dist/discord/Yapfast-*-source.zip)
           test "${#sources[@]}" -eq 1
+          cp "${packages[0]}" dist/Yapfast-StreamStretch-Windows-x64.zip
           cp "${sources[0]}" dist/
-          cp patches/StreamStretch.patch dist/
-          cp README.md dist/
+          cp patches/StreamStretch.patch README.md dist/
           (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+          python3 - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          folder = Path("dist")
+          with zipfile.ZipFile(folder / "Yapfast-StreamStretch-Windows-x64.zip") as package:
+              assert package.testzip() is None
+              files = {Path(key).name: key for key in package.namelist()}
+              meta = json.loads(package.read(files["BUILD.json"]))
+              assert meta["target"] == "x86_64-pc-windows-msvc"
+              assert hashlib.sha256(package.read(files["yapfast.exe"])).hexdigest() == meta["executable_sha256"]
+              assert "yapfast-plugins.exe" in files
+          source = next(folder.glob("*-source.zip"))
+          assert hashlib.sha256(source.read_bytes()).hexdigest() == meta["source_archive_sha256"]
+          with zipfile.ZipFile(source) as archive:
+              video = next(p for p in archive.namelist() if p.endswith("crates/yapfast-iced/src/video.rs"))
+              assert b"stretch_remote_stream(&self.key" in archive.read(video)
+          PY
       - uses: actions/upload-artifact@v7
         with:
           name: Yapfast-StreamStretch-Windows-x64
