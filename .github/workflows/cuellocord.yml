@@ -1,10 +1,11 @@
-name: CuelloCord by CUELLO (Windows x64)
+name: FastCord by CUELLO (Windows x64)
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - '.github/workflows/cuellocord.yml'
+      - 'fastcord/**'
 
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: yapfast/yapfast
-          ref: 852b09e567f7d2748afa9ebba7039df9b82da631
+          ref: f7db7de244d9ca040517ae5795d03ea5fa268ff9
           path: upstream
           persist-credentials: false
       - name: Apply native renderer patch
@@ -53,23 +54,23 @@ jobs:
                   lines=[]
                   for line in s.splitlines(True):
                       if 'Yapfast' in line and not line.lstrip().startswith('//') and not any(k in line for k in ['include_', 'user_agent(', 'github.com/', 'Copyright', 'ProjectDirs', 'keyring', 'license', '::Yapfast']):
-                          line=re.sub(r'\bYapfast\b','CuelloCord',line)
+                          line=re.sub(r'\bYapfast\b','FastCord',line)
                       lines.append(line)
-                  t=''.join(lines).replace('io.github.yapfast.CuelloCord','io.github.Dannfdezz.CuelloCord')
+                  t=''.join(lines).replace('io.github.yapfast.FastCord','io.github.Dannfdezz.CuelloCord')
                   if p.name=='icon.rs' and root=='src':
                       t=t.replace('IconChoice::Default => Self::Default,','IconChoice::Default => image::load_from_memory_with_format(include_bytes!("../assets/icons/app/yapfast.ico"), ImageFormat::Ico).map(|img| Self::Custom(img.into_rgba8())).unwrap_or(Self::Default),')
                   if t!=s: p.write_text(t)
           p=Path('packaging/windows/yapfast.rc')
-          p.write_text(p.read_text().replace('Yapfast','CuelloCord').replace('yapfast.exe','CuelloCord.exe').replace('VALUE "ProductName"',r'VALUE "CompanyName", "CUELLO\0"'+'\n            VALUE "ProductName"'))
+          p.write_text(p.read_text().replace('Yapfast','FastCord').replace('yapfast.exe','FastCord.exe').replace('VALUE "ProductName"',r'VALUE "CompanyName", "CUELLO\0"'+'\n            VALUE "ProductName"'))
           p=Path('crates/yapfast-plugins/src/spawn.rs')
-          p.write_text(p.read_text().replace('yapfast-plugins.exe','CuelloCord-plugins.exe'))
+          p.write_text(p.read_text().replace('yapfast-plugins.exe','FastCord-plugins.exe'))
           p=Path('scripts/package-windows.py')
-          s=p.read_text().replace('package / "yapfast-plugins.exe"','package / "CuelloCord-plugins.exe"').replace('package / "yapfast.exe"','package / "CuelloCord.exe"')
-          s=s.replace('The source code of this build of Yapfast','CuelloCord by CUELLO. Modified 2026-12-17 (branding, icon and StreamStretch). Based on Yapfast')
-          s=s.replace('run-yapfast.cmd','CuelloCord.cmd').replace('yapfast.exe %*','CuelloCord.exe %*').replace('Double-click yapfast.exe','Double-click CuelloCord.exe').replace('Yapfast exited','CuelloCord exited').replace('Yapfast{edition}', 'CuelloCord{edition}')
+          s=p.read_text().replace('package / "yapfast-plugins.exe"','package / "FastCord-plugins.exe"').replace('package / "yapfast.exe"','package / "FastCord.exe"')
+          s=s.replace('The source code of this build of Yapfast','FastCord by CUELLO. Modified 2026-12-17 (branding, Spanish translation, icon and StreamStretch). Based on Yapfast')
+          s=s.replace('run-yapfast.cmd','FastCord.cmd').replace('yapfast.exe %*','FastCord.exe %*').replace('Double-click yapfast.exe','Double-click FastCord.exe').replace('Yapfast exited','FastCord exited').replace('Yapfast{edition}', 'FastCord{edition}')
           p.write_text(s)
-          assert 'package / "CuelloCord.exe"' in s
-          assert 'package / "CuelloCord-plugins.exe"' in s
+          assert 'package / "FastCord.exe"' in s
+          assert 'package / "FastCord-plugins.exe"' in s
           # Preserve the original ICO colours in the shared client logo and taskbar.
           raw=Path('assets/icons/app/yapfast.ico').read_bytes()
           assert raw[6:8]==bytes([32,32]) and len(raw)==4286
@@ -89,6 +90,9 @@ jobs:
           assert s.count(needle)==1
           p.write_text(s.replace(needle,needle+'\n            (Drawn::Coloured(Icon::Logo, size, _) | Drawn::Tinted(Icon::Logo, size, _) | Drawn::Own(Icon::Logo, size), _) => canvas::svg_drawn(Icon::Logo.svg(), size),'))
           PY
+          python3 ../fastcord/prepare.py
+          git add -f assets/translations/es-ES/LC_MESSAGES/yapfast-ui.po
+          git diff --check
       - name: Test the actual aspect-ratio predicate (Rust)
         working-directory: upstream
         run: |
@@ -113,7 +117,7 @@ jobs:
           cp -a upstream "$root/yapfast"
           mkdir -p "$root"/{cargo,rustup,cache,tmp}
           echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
-          test "$(git -C "$root/yapfast" rev-parse HEAD)" = 852b09e567f7d2748afa9ebba7039df9b82da631
+          test "$(git -C "$root/yapfast" rev-parse HEAD)" = f7db7de244d9ca040517ae5795d03ea5fa268ff9
           git -C "$root/yapfast" diff --check
       # Stable paths keep Rust remap flags and native build outputs reusable.
       # Never cache signed-in state, packaged ZIPs or the distribution folder.
@@ -132,7 +136,7 @@ jobs:
           key: cc-v1-linux-x64-msvc-1.100.1-${{ hashFiles('upstream/Cargo.lock', 'upstream/**/Cargo.toml', 'upstream/nix/flake.lock', 'upstream/scripts/release-env', 'upstream/scripts/build-windows') }}
       - name: Report cache usage
         run: |
-          echo "CuelloCord dependency cache hit = ${{ steps.deps.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "FastCord dependency cache hit = ${{ steps.deps.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Build portable Windows x64 package
         shell: bash
         run: |
@@ -157,11 +161,11 @@ jobs:
           mkdir -p dist
           shopt -s nullglob
           out="$BUILD_ROOT/yapfast/target/dist/discord"
-          packages=("$out"/Yapfast-*-windows-x64.zip)
-          sources=("$out"/Yapfast-*-source.zip)
+          packages=("$out"/FastCord-*-windows-x64.zip)
+          sources=("$out"/FastCord-*-source.zip)
           test "${#packages[@]}" -eq 1
           test "${#sources[@]}" -eq 1
-          cp "${packages[0]}" dist/CuelloCord-Windows-x64.zip
+          cp "${packages[0]}" dist/FastCord-Windows-x64.zip
           cp "${sources[0]}" dist/
           cp patches/StreamStretch.patch README.md dist/
           (cd dist && sha256sum *.zip > SHA256SUMS.txt)
@@ -169,34 +173,36 @@ jobs:
           import hashlib, json, zipfile
           from pathlib import Path
           folder = Path("dist")
-          with zipfile.ZipFile(folder / "CuelloCord-Windows-x64.zip") as package:
+          with zipfile.ZipFile(folder / "FastCord-Windows-x64.zip") as package:
               assert package.testzip() is None
               files = {Path(key).name: key for key in package.namelist()}
               meta = json.loads(package.read(files["BUILD.json"]))
               assert meta["target"] == "x86_64-pc-windows-msvc"
-              assert hashlib.sha256(package.read(files["CuelloCord.exe"])).hexdigest() == meta["executable_sha256"]
-              assert "CuelloCord-plugins.exe" in files
+              assert hashlib.sha256(package.read(files["FastCord.exe"])).hexdigest() == meta["executable_sha256"]
+              assert "FastCord-plugins.exe" in files
           source = next(folder.glob("*-source.zip"))
           assert hashlib.sha256(source.read_bytes()).hexdigest() == meta["source_archive_sha256"]
           with zipfile.ZipFile(source) as archive:
+              es = next(p for p in archive.namelist() if p.endswith("assets/translations/es-ES/LC_MESSAGES/yapfast-ui.po"))
+              assert 'msgstr "Ajustes"' in archive.read(es).decode()
               video = next(p for p in archive.namelist() if p.endswith("crates/yapfast-iced/src/video.rs"))
               assert b"stretch_remote_stream(&self.key" in archive.read(video)
-          with zipfile.ZipFile(folder / "CuelloCord-Windows-x64.zip") as z:
+          with zipfile.ZipFile(folder / "FastCord-Windows-x64.zip") as z:
               for k in z.namelist():
                   if not k.endswith("/"):
                       dest=Path("portable",*Path(k).parts[1:]) if "/" in k else Path("portable",k)
                       dest.parent.mkdir(parents=True,exist_ok=True)
                       dest.write_bytes(z.read(k))
-          assert Path("portable/CuelloCord.exe").is_file()
+          assert Path("portable/FastCord.exe").is_file()
           PY
       - uses: actions/upload-artifact@v7
         with:
-          name: CuelloCord-Portable
+          name: FastCord-Portable
           path: portable/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: CuelloCord-Windows-x64
+          name: FastCord-Windows-x64
           path: dist/
           if-no-files-found: error
           compression-level: 0
@@ -208,14 +214,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: CuelloCord-Windows-x64
+          name: FastCord-Windows-x64
           path: dist
       - name: Smoke test portable executable
         shell: pwsh
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'yapfast-streamstretch'
-          Expand-Archive 'dist/CuelloCord-Windows-x64.zip' -DestinationPath $dest
-          $exe = Get-ChildItem -LiteralPath $dest -Recurse -Filter CuelloCord.exe | Select-Object -First 1
-          if (-not $exe) { throw 'CuelloCord.exe was not packaged' }
+          Expand-Archive 'dist/FastCord-Windows-x64.zip' -DestinationPath $dest
+          $exe = Get-ChildItem -LiteralPath $dest -Recurse -Filter FastCord.exe | Select-Object -First 1
+          if (-not $exe) { throw 'FastCord.exe was not packaged' }
           $process = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
           exit $process.ExitCode

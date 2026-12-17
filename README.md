@@ -1,15 +1,23 @@
-# Yapfast StreamStretch
+# FastCord para Windows x64
 
-Experimental native Go Live video scaling patch for [Yapfast](https://github.com/yapfast/yapfast).
+Versión personalizada y no oficial de [Yapfast](https://github.com/yapfast/yapfast) para Discord, con StreamStretch, icono personalizado y español de España por defecto. El código de la aplicación y las modificaciones se distribuyen bajo GPL-3.0 o posterior.
 
-## Behavior
+## Descargar y actualizar
 
-Incoming landscape screen shares narrower than 16:9 are stretched to the current player rectangle when it is wider than the video. This removes player-generated side bars without cropping the picture or changing the sender's video, network settings or Windows display resolution. Standard 16:9 streams, portrait shares and cameras retain their existing fit. To disable the behavior before launching the application, use the environment variable `YAPFAST_STRETCH_STREAMS=0`.
+1. En [GitHub Actions](https://github.com/Dannfdezz/extended-screen/actions/workflows/cuellocord.yml), abre la compilación correcta de FastCord y descarga **FastCord-Portable**.
+2. Cierra la versión anterior por completo, también en la bandeja del sistema. Deja iniciada tu sesión.
+3. Extrae el ZIP completo y abre **FastCord.exe**. El proceso auxiliar de complementos debe permanecer junto al programa.
 
-Native source is pinned to [Yapfast commit 852b09e567f7d2748afa9ebba7039df9b82da631](https://github.com/yapfast/yapfast/tree/852b09e567f7d2748afa9ebba7039df9b82da631). The patch is distributed under GPL-3.0-or-later, as is the upstream code. Build instructions use the upstream Windows cross-compile tooling. This is not an official Yapfast release; the source patch is included in this repository.
+Para mantener las cuentas de CuelloCord, FastCord conserva el identificador de almacenamiento de Windows y la ruta de datos de esa versión. Usa el mismo usuario de Windows. Si antes utilizabas una ruta personalizada con `--data-dir`, mantén esa ruta. Las sesiones revocadas o caducadas requieren volver a entrar. Comparte únicamente la distribución original, nunca tu carpeta de datos.
 
-## Windows x64 build
+Cambia el idioma en **Ajustes de usuario → Idioma y hora**. La traducción incluye textos traducidos con ayuda automática y revisados parcialmente. Los mensajes de otros usuarios y los errores externos conservan su idioma.
 
-The Actions workflow builds a separate portable Windows x64 ZIP, then runs the upstream smoke test on Windows. The source patch is verified against the pinned revision before compilation. Download the artifact from a successful GitHub Actions run. Close the original Yapfast before launching the portable version. For an isolated test without touching existing profile data, use `--data-dir` pointing to a new folder (you will need to sign in again).
+## StreamStretch
 
-A successful smoke test verifies startup only, not a live Discord screen share. The live rendering must still be checked in a call. Black bars baked into the transmitted pixels cannot be removed by this patch. Genuine landscape 4:3 and 16:10 streams may be stretched as well.
+Las transmisiones horizontales recibidas más estrechas que 16:9 se adaptan al reproductor cuando este es más ancho. La imagen se estira sin recortar los bordes. No se altera la señal emitida. Las cámaras y las transmisiones verticales o de 16:9 conservan su formato. Las bandas que ya forman parte del vídeo se mantienen. Para desactivarlo, inicia FastCord con la variable de entorno `YAPFAST_STRETCH_STREAMS=0`.
+
+## Compilación y fuentes
+
+El flujo de Windows usa la [revisión fijada de Yapfast con traducciones](https://github.com/yapfast/yapfast/tree/f7db7de244d9ca040517ae5795d03ea5fa268ff9). Aplica `patches/StreamStretch.patch`, integra la marca y el catálogo `fastcord/es-ES.po`, comprueba el identificador del perfil y verifica el catálogo antes de compilar. El artefacto **FastCord-Windows-x64** incluye las fuentes correspondientes, la distribución y sus sumas SHA-256.
+
+Las pruebas de inicio de Windows y de proporciones de vídeo no requieren cuentas reales. Una llamada en directo y la recuperación de una sesión personal dependen del equipo del usuario.
