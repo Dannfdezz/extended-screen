@@ -333,3 +333,109 @@ edit(stage,"        on_press = Message::Nothing;\n        tile = tile.on_double"
             Message::Call(Event::StreamClick)
         } else { Message::Nothing };
         tile = tile.on_double''')
+
+# An interactive card beside the voice row. No preview fetch or implicit join.
+pop=Path("crates/yapfast-iced-kit/src/popover.rs")
+edit(pop,"pub enum Side {","pub enum Side {\n    Beside,")
+edit(pop,"            Side::Above => above", "            Side::Beside => false,\n            Side::Above => above")
+edit(pop,"let room = if over { above } else { below }.max(0.0);",'''let room = if self.side == Side::Beside { bounds.height - 2.0 * MARGIN }
+            else if over { above } else { below }.max(0.0);''')
+edit(pop,"        let x = if self.centred {",'''        if self.side == Side::Beside {
+            let x = (base.x + base.width + self.gap).min(bounds.width - MARGIN - size.width).max(MARGIN);
+            let y = (base.y - 6.0).min(bounds.height - MARGIN - size.height).max(MARGIN);
+            return node.move_to(Point::new(x, y));
+        }
+        let x = if self.centred {''')
+edit(pop,"fn bridge(base: Rectangle, popup: Rectangle) -> Rectangle {",'''fn bridge(base: Rectangle, popup: Rectangle) -> Rectangle {
+    if popup.x >= base.x + base.width && popup.y < base.y + base.height && popup.y + popup.height > base.y {
+        return Rectangle { x: base.x + base.width, y: base.y,
+            width: popup.x - base.x - base.width, height: base.height };
+    }''')
+side="sidebar/voice.rs"
+edit(side,"            None => listed,",'''            Some(other) => Self { streaming: listed.streaming || other.streaming, ..listed },
+            None => listed,''')
+edit(side,"        let area = mouse_area(","""        let offer = marks.streaming && !marks.elsewhere && !live.is_some_and(|p| p.local)
+            && self.cx.state.discord_user.as_ref() != Some(&person.id)
+            && self.cx.menu.is_none();
+        let card = if offer && pointed {
+            let key = crate::call::stage::stream_key(&person.id);
+            let picture: Element<'a, Message> = if self.cx.state.voice.watching.iter().any(|w| w.user == person.id)
+                && self.cx.video.has(&key) {
+                crate::video::Video::new(self.cx.video, key, Color::BLACK).into()
+            } else {
+                self.cx.avatar(person.avatar.as_deref(), &person.name, 58.0, 29.0, 1.0).into()
+            };
+            let name = self.cx.cover(crate::privacy::Detail::DisplayNames,
+                elide(person.name.as_str()).size(14.0).font(BOLD).color(theme.text));
+            let header = row![container(name).width(Length::Fill),
+                controls::live_pill_in(theme, false, None)].spacing(8).align_y(Alignment::Center);
+            let watch = iced::widget::button(
+                container(text(tr("Watch stream")).size(14).font(BOLD).color(Color::WHITE))
+                    .center_x(Length::Fill))
+                .width(Length::Fill).padding(8)
+                .style(controls::lit_style(Some(Color::from_rgb8(0, 128, 83)),
+                    Color::from_rgb8(0, 106, 69), 7.0))
+                .on_press(Message::Call(crate::call::Event::ShowPerson(room.to_owned(), person.id.clone())));
+            let panel = theme.raised;
+            let ground = theme.chat;
+            let content = column![header, container(picture).center_x(Length::Fill)
+                .center_y(130).style(move |_| rounded(ground, 7)), watch].spacing(9);
+            Some(container(content).padding(12).width(280)
+                .style(move |_| rounded(panel, 12)).into())
+        } else { None };
+        let area = mouse_area(""")
+edit(side,"        .on_exit(Message::Side(Event::Point(id, false)));",'''        ;
+        let leave = Message::Side(Event::Point(id, false));
+        let area = if offer { area } else { area.on_exit(leave.clone()) };''')
+edit(side,"        if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {",'''        let _ = &plugged.tip;
+        if offer {
+            return crate::popover::Popover::new(drags, card, crate::popover::Side::Beside)
+                .width(crate::popover::Width::Own(280.0)).gap(6.0).on_leave(leave).into();
+        }
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {''')
+
+# FiveM diagnostics only observe the normal, validated Discord IPC handshake.
+rpc=Path("crates/yapfast-discord/src/rpc.rs")
+edit(rpc.parent/"lib.rs","mod rpc;",'''mod rpc;
+#[cfg(any(target_os = "linux", windows))]
+pub use rpc::fivem_status;''')
+edit(rpc,"pub(crate) fn start(",'''static CFX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const CFX_ID: &str = "1473308775258525930";
+pub fn fivem_status() -> u8 { CFX.load(std::sync::atomic::Ordering::Relaxed) }
+fn cfx_status(value: u8) { CFX.store(value, std::sync::atomic::Ordering::Relaxed); }
+
+pub(crate) fn start(''')
+edit(rpc,"    let (activity, receiver) = watch::channel(None);","    cfx_status(0);\n    let (activity, receiver) = watch::channel(None);")
+edit(rpc,"                    serve(socket, api, snapshots, &activity).await;","                    cfx_status(1);\n                    serve(socket, api, snapshots, &activity).await;")
+edit(rpc,"    let mut assets = None;\n    let mut images",'''    if client == CFX_ID && user["id"].as_str().is_some_and(|id| id != "0" && !id.is_empty()) {
+        cfx_status(2);
+    }
+    let mut assets = None;
+    let mut images''')
+edit(rpc,'        if cmd != "SET_ACTIVITY" {','''        if client == CFX_ID && cmd == "AUTHORIZE" { cfx_status(3); }
+        if cmd != "SET_ACTIVITY" {''')
+edit("settings/pages/games.rs","        // The custom games, then",'''        #[cfg(windows)]
+        let sharing = sharing.push(form::note(theme, tr(if !shown || !linked {
+            "FiveM · Link Discord and enable game sharing to allow local detection."
+        } else {
+            match yapfast_core::yapfast_discord::fivem_status() {
+                1 => "FiveM · Start FiveM after FastCord. Waiting for a local connection.",
+                2 => "FiveM · Discord ID sent. Server acceptance is not confirmed.",
+                3 => "FiveM · Authorization requested. Use the official Discord app to authorize FiveM.",
+                _ => "FiveM · Local Discord connection unavailable.",
+            }
+        })));
+        // The custom games, then''')
+edit(cat,'"rich presence status playing";','"rich presence status playing fivem cfx";')
+for code in ["es-ES","es-419"]:
+    p=Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po"
+    with p.open("a") as out:
+        for en,es in {
+            "Link Discord and enable game sharing to allow local detection.":"Vincula Discord y activa la actividad de juego para permitir la detección local.",
+            "Start FiveM after FastCord. Waiting for a local connection.":"Esperando conexión local. Abre FiveM después de FastCord.",
+            "Discord ID sent. Server acceptance is not confirmed.":"ID de Discord enviada. El servidor aún debe validarla.",
+            "Authorization requested. Use the official Discord app to authorize FiveM.":"Se requiere autorización. Autoriza FiveM desde Discord oficial.",
+            "Local Discord connection unavailable.":"Conexión local de Discord no disponible.",
+        }.items():
+            out.write(f'\nmsgid "FiveM · {en}"\nmsgstr "FiveM · {es}"\n')
