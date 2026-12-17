@@ -475,3 +475,51 @@ edit(worker,"let size = fit(width, height, sink.bounds);","let size = desktop_si
 for code in ["es-ES","es-419"]:
     with (Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po").open("a") as out:
         out.write('\nmsgid "1440p (upscaled)"\nmsgstr "1440p (reescalado)"\n')
+
+# Use the volume control's rail and thumb horizontally. While dragging, only
+# repaint the local controls. Do not send a decoder seek for every mouse event.
+player="playback.rs"
+edit(player,"    pub clip_time: Option<u64>,","    pub clip_time: Option<u64>,\n    pub clip_drag: Option<f32>,")
+edit(player,"    Seek(f32),","    Seek(f32),\n    ScrubTo(f32),\n    FinishScrub,")
+edit(player,"            app.playback.clip_time = None;","            app.playback.clip_time = None;\n            app.playback.clip_drag = None;")
+edit(player,"        Clip::Full(full) => {","        Clip::Full(full) => {\n            app.playback.clip_drag = None;")
+edit("shell.rs","                self.focus_changed(focused);","                if !focused { self.playback.clip_drag = None; }\n                self.focus_changed(focused);")
+edit(player,"        Clip::Seek(at) => {",'''        Clip::ScrubTo(at) => {
+            if video.and_then(|v| v.duration_ms).is_some_and(|d| d > 0) {
+                app.playback.clip_drag = Some(at.clamp(0.0, 1.0));
+            }
+            return Task::none();
+        }
+        Clip::FinishScrub => {
+            let Some(at) = app.playback.clip_drag.take() else { return Task::none(); };
+            return clip_event(app, Clip::Seek(at));
+        }
+        Clip::Seek(at) => {
+            app.playback.clip_drag = None;''')
+edit(player,"            app.client.dispatch(Action::Video(VideoCommand::Seek(at)));","            app.playback.clip_time = Some(at);\n            app.client.dispatch(Action::Video(VideoCommand::Seek(at)));")
+edit(player,"(pointed || !video.playing || ctx.playback.clip_volume > 0)","(pointed || !video.playing || ctx.playback.clip_volume > 0 || ctx.playback.clip_drag.is_some())")
+edit(player,"    let at = match video.duration_ms {\n        Some(duration) if video.ended",'''    let at = match video.duration_ms {
+        Some(duration) if ctx.playback.clip_drag.is_some() =>
+            (f64::from(ctx.playback.clip_drag.unwrap_or_default()) * duration as f64) as u64,
+        Some(duration) if video.ended''')
+edit(player,"    let time = video_time(at, video.duration_ms);",'''    let progress = ctx.playback.clip_drag.unwrap_or(progress);
+    let time = video_time(at, video.duration_ms);
+    let digits = video.duration_ms.map_or(time.len(), |d| video_time(d, Some(d)).len());
+    let time_width = digits as f32 * 7.0;''')
+edit(player," + time.len() as f32 * 7.0 + 6.0;"," + time_width + 6.0;")
+edit(player,"bar = bar.push(text(time).size(12).color(Color::WHITE));","bar = bar.push(text(time).size(12).width(time_width).color(Color::WHITE));")
+src=(ui/player).read_text()
+a=src.index(".style(|_, _| iced::widget::slider::Style {",src.index("fn volume_slider"))
+style=src[a:src.index(";\n    let boxed",a)]
+span(player,"    bar = bar.push(Scrub::new(track(progress)", "    if show_mute {",'''    if video.duration_ms.is_some_and(|d| d > 0) {
+        let seek = iced::widget::slider(0.0_f32..=1.0, progress, |at| Message::Clip(Clip::ScrubTo(at)))
+            .step(0.00001)
+            .on_release(Message::Clip(Clip::FinishScrub))
+            .width(Length::Fill)
+            .height(CLIP_BAR)
+            '''+style+''';
+        bar = bar.push(seek);
+    } else {
+        bar = bar.push(track(progress));
+    }
+''')
