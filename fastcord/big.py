@@ -523,3 +523,145 @@ span(player,"    bar = bar.push(Scrub::new(track(progress)", "    if show_mute {
         bar = bar.push(track(progress));
     }
 ''')
+
+# Windows loopback excludes the entire process tree. Add only the two
+# local media outputs, never the main speaker mix or a watched stream.
+edit(core/"lib.rs","pub mod stream_audio;",'''pub mod stream_audio;
+#[cfg(all(windows, feature = "discord"))]
+mod fastcord_media;''')
+edit(worker,"        let mut child = command\n            .spawn()",'''        #[cfg(windows)]
+        if matches!(job, Job::Play { .. } | Job::Share { .. })
+            && std::env::var_os("YAPFAST_STREAM_WORKER").is_none() {
+            crate::fastcord_media::configure(&mut command, matches!(job, Job::Share { .. }));
+        }
+        let mut child = command
+            .spawn()''')
+edit(core/"voice_message.rs","        Output::write(self, samples)\n",'''        Output::write(self, samples)?;
+        #[cfg(windows)]
+        crate::fastcord_media::send(true, samples.iter().copied());
+        Ok(())
+''')
+edit(core/"video_player.rs",'''                "stopped playing the video's sound"
+            );
+            return;
+        }''','''                "stopped playing the video's sound"
+            );
+            return;
+        }
+        #[cfg(windows)]
+        crate::fastcord_media::send(false, chunk.iter().map(|x| (x * 32767.0) as i16));''')
+edit(core/"stream_audio.rs","        let capture = listen(inputs.clone(), stop.clone(), audio)?;",'''        #[cfg(windows)]
+        let media = matches!(&audio, crate::voice::StreamAudio::All);
+        let capture = listen(inputs.clone(), stop.clone(), audio)?;''')
+edit(core/"stream_audio.rs","        let mixer = std::thread::Builder::new()",'''        #[cfg(windows)]
+        if media {
+            for voice in [false, true] {
+                let queue = inputs.clone();
+                if let Some(thread) = crate::fastcord_media::receive(voice, stopping.clone(), move |pcm| {
+                    queue.lock().unwrap_or_else(|e| e.into_inner())
+                        .entry(u32::MAX - voice as u32).or_default()
+                        .push(pcm.chunks_exact(2).map(|p| i16::from_le_bytes([p[0],p[1]]) as f32 / 32768.0));
+                }) {
+                    capture.threads.push(thread);
+                }
+            }
+        }
+        let mixer = std::thread::Builder::new()''')
+(core/"fastcord_media.rs").write_text(r'''
+use std::{process::Command,sync::{Arc,OnceLock,atomic::{AtomicBool,Ordering}},thread,time::Duration};
+use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::windows::named_pipe::{ClientOptions,ServerOptions},time::{sleep,timeout}};
+const VAR: [&str;2] = ["FASTCORD_PLAYER_BUS","FASTCORD_NOTE_BUS"];
+fn keys() -> &'static [String;2] {
+    static KEYS: OnceLock<[String;2]> = OnceLock::new();
+    KEYS.get_or_init(|| std::array::from_fn(|_| format!("{:032x}{:032x}{:032x}",
+        rand::random::<u128>(),rand::random::<u128>(),rand::random::<u128>())))
+}
+pub fn configure(cmd:&mut Command, share:bool) {
+    cmd.env(VAR[0], &keys()[0]);
+    if share { cmd.env(VAR[1], &keys()[1]); }
+}
+fn inherited(voice:bool)->Option<String>{
+    std::env::var(VAR[voice as usize]).ok().filter(|s|s.len()==96 && s.bytes().all(|b|b.is_ascii_hexdigit()))
+}
+fn path(key:&str)->String { format!(r"\\.\pipe\fastcord-media-{}", &key[..32]) }
+const LIMIT:Duration=Duration::from_millis(150);
+type Tx=std::sync::mpsc::SyncSender<Vec<u8>>;
+// Never block the audio device on IPC. Each player runs in its own process.
+pub fn send(voice:bool, samples:impl Iterator<Item=i16>) {
+    static TX: [OnceLock<Option<Tx>>;2] = [OnceLock::new(),OnceLock::new()];
+    let tx=TX[voice as usize].get_or_init(||{
+        let key=if voice {keys()[1].clone()} else {inherited(false)?};
+        let (tx,rx)=std::sync::mpsc::sync_channel::<Vec<u8>>(4);
+        thread::Builder::new().name("media-output".into()).spawn(move||{
+            let Ok(rt)=tokio::runtime::Builder::new_current_thread().enable_all().build() else{return};
+            let mut active=None;
+            while let Ok(block)=rx.recv() {
+                let result=rt.block_on(timeout_write(&key,&mut active,&block));
+                if !result {
+                    active=None;
+                    thread::sleep(Duration::from_millis(30));
+                    while rx.try_recv().is_ok() {}
+                }
+            }
+        }).ok()?;
+        Some(tx)
+    });
+    if let Some(tx)=tx { let _=tx.try_send(samples.flat_map(i16::to_le_bytes).collect()); }
+}
+async fn timeout_write(key:&str,active:&mut Option<tokio::net::windows::named_pipe::NamedPipeClient>,block:&[u8])->bool {
+    matches!(timeout(LIMIT, async {
+        if active.is_none(){
+            let mut pipe=ClientOptions::new().open(path(key))?;
+            pipe.write_all(&key.as_bytes()[32..64]).await?;
+            let mut proof=[0;32];
+            pipe.read_exact(&mut proof).await?;
+            if proof[..]!=key.as_bytes()[64..] {return Ok::<bool,std::io::Error>(false)}
+            *active=Some(pipe);
+        }
+        if let Some(pipe)=active {pipe.write_all(block).await?;}
+        Ok(true)
+    }).await,Ok(Ok(true)))
+}
+pub fn receive(voice:bool,stop:Arc<AtomicBool>,mut feed:impl FnMut(&[u8])+Send+'static)->Option<thread::JoinHandle<()>>{
+    let key=inherited(voice)?;
+    thread::Builder::new().name("media-mix".into()).spawn(move||{
+        let Ok(rt)=tokio::runtime::Builder::new_current_thread().enable_all().build() else{return};
+        rt.block_on(async {
+            tokio::select!{
+                _=async {while !stop.load(Ordering::Relaxed){sleep(Duration::from_millis(25)).await;}}=>{},
+                _=async {
+                    loop {
+                        let Ok(mut pipe)=ServerOptions::new().first_pipe_instance(true).reject_remote_clients(true).create(path(&key)) else {
+                            sleep(Duration::from_millis(100)).await;
+                            continue
+                        };
+                        if pipe.connect().await.is_err(){continue}
+                        let mut proof=[0;32];
+                        if !matches!(timeout(LIMIT,pipe.read_exact(&mut proof)).await,Ok(Ok(_))) ||
+                            proof[..]!=key.as_bytes()[32..64] {continue}
+                        if !matches!(timeout(LIMIT,pipe.write_all(&key.as_bytes()[64..])).await,Ok(Ok(_))) {continue}
+                        let mut bytes=[0u8;8192];
+                        let mut tail=0;
+                        while let Ok(n)=pipe.read(&mut bytes[tail..]).await {
+                            if n==0 {break}
+                            let end=tail+n;
+                            let aligned=end/4*4;
+                            feed(&bytes[..aligned]);
+                            bytes.copy_within(aligned..end,0);
+                            tail=end-aligned;
+                        }
+                    }
+                }=>{}
+            }
+        });
+    }).ok()
+}
+''')
+p=ui/"call/popups/share.rs"
+s=next(line for line in p.read_text().splitlines() if "Excludes " in line and "own audio" in line)
+edit(p,s,'''                    (*audio == StreamAudio::All).then_some(if cfg!(windows) {
+                        tr("Includes FastCord media, excludes this call").into()
+                    } else { "Excludes FastCord's own audio".into() });''')
+for code in ["es-ES","es-419"]:
+    with (Path("assets/translations")/code/"LC_MESSAGES/yapfast-ui.po").open("a") as out:
+        out.write('\nmsgid "Includes FastCord media, excludes this call"\nmsgstr "Incluye vídeos y audios de FastCord, excepto la llamada"\n')
