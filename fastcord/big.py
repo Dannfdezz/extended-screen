@@ -307,3 +307,49 @@ edit(members,"                self.voice_moderation(room, user, me, &mut choices
 edit("call/popups/person.rs","if choice == C::MoveTo {","if matches!(choice, C::MoveTo | C::Roles) {")
 edit("person_menu.rs","MenuChoice::Roles => match (state.selected.as_deref(), user) {",
      "MenuChoice::Roles => match (voice.map(|(room, _)| room).or(state.selected.as_deref()), user) {")
+
+# Count the RTP end marker once per outgoing frame after successful UDP send.
+# The separate retransmission path does not increment this counter.
+transport=Path("crates/yapfast-discord/src/stream_connection.rs")
+edit(transport,"    video_packets: AtomicU64,","    video_frames: AtomicU64,\n    video_packets: AtomicU64,")
+edit(transport,"            video_packets: AtomicU64::new(0),","            video_frames: AtomicU64::new(0),\n            video_packets: AtomicU64::new(0),")
+edit(transport,"pub struct SentSoFar {","pub struct SentSoFar {\n    pub video_frames: u64,")
+edit(transport,"            video_packets: load(&self.shared.video_packets),","            video_frames: load(&self.shared.video_frames),\n            video_packets: load(&self.shared.video_packets),")
+edit(transport,"shared.video_packets.fetch_add(1, Ordering::Relaxed);",'''shared.video_packets.fetch_add(1, Ordering::Relaxed);
+                                if packet.get(1).is_some_and(|byte| *byte & 0x80 != 0) {
+                                    shared.video_frames.fetch_add(1, Ordering::Relaxed);
+                                }''')
+worker=core/"stream_worker.rs"
+edit(worker,"    measured: (Instant, u64),","    measured: (Instant, u64, u64),")
+edit(worker,"measured: (Instant::now(), 0),","measured: (Instant::now(), 0, 0),")
+edit(worker,"let (since, before) = self.measured;","let (since, before, previous_frames) = self.measured;")
+edit(worker,"self.measured = (Instant::now(), sent.video_bytes);",'''let frames = sent.video_frames.saturating_sub(previous_frames);
+        let fps = ((frames * 1000 + milliseconds / 2) / milliseconds) as u32;
+        self.measured = (Instant::now(), sent.video_bytes, sent.video_frames);''')
+edit(worker,"    fn sending(\n        &mut self,\n        fps: u32,","    fn sending(\n        &mut self,")
+edit(worker,"video.sending(self.fps, self.captured)","video.sending(self.captured)")
+edit(stage,"/// One tile on the stage.",'''/// Encoder output and measured outgoing frames, refreshed by the stream worker.
+pub(super) fn outgoing_badge(app: &App) -> Option<Element<'static, Message>> {
+    let voice = &app.client.state().voice;
+    if voice.sharing.as_ref()?.phase != SharePhase::Live { return None; }
+    let stats = voice.link.as_ref()?.read().stream?;
+    if stats.width == 0 || stats.height == 0 { return None; }
+    let label = format!("{}×{}  ·  {} FPS", stats.width, stats.height, stats.fps);
+    Some(container(text(label).size(12).font(crate::fonts::SEMIBOLD).color(Color::WHITE))
+        .padding([0, 9]).height(26).align_y(Alignment::Center)
+        .style(|_| rounded(GLASS, 13)).into())
+}
+
+/// One tile on the stage.''')
+for f,condition,prefix in [(stage,"matches!(slot, Slot::OwnScreen)",""),("call/popout.rs","matches!(&popout.tile, Focus::OwnScreen)","stage::")]:
+    edit(f,"    if let Some(viewers) = viewers {\n        tile = tile.top_right(viewers);",f'''    if {condition} && size.width >= 280.0
+        && let Some(badge) = {prefix}outgoing_badge(app) {{
+        tile = tile.top_right(badge);
+    }}
+    if let Some(viewers) = viewers {{
+        tile = tile.top_right(viewers);''')
+edit("call/corner.rs","    if let Some(viewers) = viewers {",'''    let viewers = if pip == Pip::Shared && size.width >= 310.0
+        && let Some(badge) = crate::call::stage::outgoing_badge(app) {
+        Some(row![badge].extend(viewers).spacing(5).align_y(Alignment::Center).into())
+    } else { viewers };
+    if let Some(viewers) = viewers {''')
