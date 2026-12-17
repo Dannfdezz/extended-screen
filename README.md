@@ -10,7 +10,15 @@ Versión personalizada y no oficial de [Yapfast](https://github.com/yapfast/yapf
 
 Para mantener las cuentas de CuelloCord, FastCord conserva el identificador de almacenamiento de Windows y la ruta de datos de esa versión. Usa el mismo usuario de Windows. Si antes utilizabas una ruta personalizada con `--data-dir`, mantén esa ruta. Las sesiones revocadas o caducadas requieren volver a entrar. Comparte únicamente la distribución original, nunca tu carpeta de datos.
 
-Cambia el idioma en **Ajustes de usuario → Idioma y hora**. La traducción incluye textos traducidos con ayuda automática y revisados parcialmente. Los mensajes de otros usuarios y los errores externos conservan su idioma.
+## Idiomas
+
+Elige una de las 20 opciones en **Ajustes de usuario → Idioma y hora**. La elección se guarda en el perfil. También puedes seguir el idioma del sistema.
+
+- Español de España y de Latinoamérica, inglés de Estados Unidos y del Reino Unido, portugués de Brasil y de Portugal.
+- Alemán, francés, italiano, neerlandés, sueco, turco, polaco, ruso, ucraniano y bielorruso.
+- Chino simplificado y tradicional, japonés y coreano.
+
+Se conservan los catálogos de la revisión original y se añaden traducciones con ayuda de modelos de Argos Translate y revisión manual parcial. Las dos variantes de español comparten una base con cambios de vocabulario regional. El bielorruso sigue incompleto. Pueden aparecer términos en inglés o traducciones imprecisas. Los mensajes de otros usuarios conservan su idioma.
 
 ## StreamStretch
 

@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cuellocord-windows
+  group: fastcord-windows
   cancel-in-progress: true
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
           p.write_text(p.read_text().replace('yapfast-plugins.exe','FastCord-plugins.exe'))
           p=Path('scripts/package-windows.py')
           s=p.read_text().replace('package / "yapfast-plugins.exe"','package / "FastCord-plugins.exe"').replace('package / "yapfast.exe"','package / "FastCord.exe"')
-          s=s.replace('The source code of this build of Yapfast','FastCord by CUELLO. Modified 2026-12-17 (branding, Spanish translation, icon and StreamStretch). Based on Yapfast')
+          s=s.replace('The source code of this build of Yapfast','FastCord by CUELLO. Modified 2026-12-17 (branding, translations, icon and StreamStretch). Based on Yapfast')
           s=s.replace('run-yapfast.cmd','FastCord.cmd').replace('yapfast.exe %*','FastCord.exe %*').replace('Double-click yapfast.exe','Double-click FastCord.exe').replace('Yapfast exited','FastCord exited').replace('Yapfast{edition}', 'FastCord{edition}')
           p.write_text(s)
           assert 'package / "FastCord.exe"' in s
@@ -91,7 +91,7 @@ jobs:
           p.write_text(s.replace(needle,needle+'\n            (Drawn::Coloured(Icon::Logo, size, _) | Drawn::Tinted(Icon::Logo, size, _) | Drawn::Own(Icon::Logo, size), _) => canvas::svg_drawn(Icon::Logo.svg(), size),'))
           PY
           python3 ../fastcord/prepare.py
-          git add -f assets/translations/es-ES/LC_MESSAGES/yapfast-ui.po
+          git add -f assets/translations/*/LC_MESSAGES/yapfast-ui.po
           git diff --check
       - name: Test the actual aspect-ratio predicate (Rust)
         working-directory: upstream
@@ -183,6 +183,8 @@ jobs:
           source = next(folder.glob("*-source.zip"))
           assert hashlib.sha256(source.read_bytes()).hexdigest() == meta["source_archive_sha256"]
           with zipfile.ZipFile(source) as archive:
+              catalogs = [p for p in archive.namelist() if p.endswith("/LC_MESSAGES/yapfast-ui.po")]
+              assert len(catalogs) == 18
               es = next(p for p in archive.namelist() if p.endswith("assets/translations/es-ES/LC_MESSAGES/yapfast-ui.po"))
               assert 'msgstr "Ajustes"' in archive.read(es).decode()
               video = next(p for p in archive.namelist() if p.endswith("crates/yapfast-iced/src/video.rs"))
