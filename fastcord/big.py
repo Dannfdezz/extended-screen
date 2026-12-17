@@ -156,3 +156,125 @@ edit(s,"            let picked = share.pick.and_then",'''            if share.qu
                 app.client.dispatch(Action::Voice(Command::StreamFps(60)));
             }
             let picked = share.pick.and_then''')
+
+# Reuse the native stream tile with its viewer controls for every remote share.
+grid="call/stage/layout.rs"
+def span(file,start,end,value=""):
+    data=(ui/file).read_text()
+    i=data.index(start)
+    edit(file,data[i:data.index(end,i)],value)
+span(grid,"    /// Those whose streams","    pub fn streams","    /// Each remote stream has a tile independent of its camera.\n")
+edit(grid,"person.streaming && person.video.is_some() && !person.local","person.streaming && !person.local")
+span(grid,"    /// Whether someone's stream shows","    fn index")
+edit(grid,"!self.hide_non_video || self.stream_in_tile(person)","!self.hide_non_video")
+span(grid,"            Slot::Person(person) => {\n                let person = &self.participants[person];\n                if self.stream_in_tile","        }\n    }\n\n    /// The tiles the stage",'''            Slot::Person(person) => Focus::Person(self.participants[person].id.clone()),
+''')
+span(grid,"            (Slot::Person(person), Focus::Stream(id))","            _ => false,")
+span(grid,"                } else if self.stream_in_tile(person)","                } else {")
+span(stage,"/// How wide the Watch stream pill","/// The controls' row")
+span(stage,"            // Someone who shares without a camera","            let filmed = camera_shown")
+span(stage,"            } else if let Some(watching) = watching {","            } else {\n                // Their picture")
+span(stage,"            if streams_here && !watched {","            let mut marks")
+edit(stage,"            let marks_count = marks.len();\n","")
+edit(stage,"person.streaming && (person.local || person.video.is_none())","person.streaming && person.local")
+edit(stage,"            let full_stream = full && streams_here;\n","")
+edit(stage,".ring(ring.filter(|_| !full_stream))",".ring(ring)")
+edit(stage,"ring.filter(|_| full_stream),","None,")
+span(stage,"            if streams_here && !watched && size.height","            tile\n        }\n    };")
+for old,new in [
+("a_stream_takes_its_own_tile_only_beside_a_camera","remote_streams_take_their_own_tiles_with_or_without_cameras"),
+("stage.streams().collect::<Vec<_>>(), [2]","stage.streams().collect::<Vec<_>>(), [1, 2]"),
+("                Slot::Stream(2),","                Slot::Stream(1),\n                Slot::Stream(2),"),
+('Focus::Stream("bo".into())), Some(1)','Focus::Stream("bo".into())), Some(2)'),
+('Some(3),\n            "in her tile"','Some(1),\n            "in the stream tile"'),
+('Focus::Person("cy".into())), Some(5)','Focus::Person("cy".into())), Some(6)'),
+("for slot in 0..6 {","for slot in 0..7 {"),("stage.focus_at(6), None","stage.focus_at(7), None"),
+("[Slot::OwnScreen, Slot::Person(1), Slot::Person(3)]","[Slot::OwnScreen, Slot::Stream(1), Slot::Person(3)]"),
+("stage.pip_slot(Pip::Watched(1)), Some(1)","stage.pip_slot(Pip::Watched(1)), Some(0)"),
+("[Slot::Person(0), Slot::Person(1), Slot::Person(2)]","[Slot::Stream(1), Slot::Person(0), Slot::Person(1), Slot::Person(2)]"),
+("for slot in 0..3 {","for slot in 0..4 {"),
+("Ana's stream shows in her tile; popped out, her tile shows her.","Popping out Ana's stream leaves her avatar in place."),
+('stage.tile_of(Slot::Person(1)), Focus::Stream','stage.tile_of(Slot::Stream(1)), Focus::Stream')]:
+    edit(grid,old,new)
+
+# Use the same live server snapshot, hierarchy and backend command as the member menu.
+members=core/"application/members.rs"
+edit(members,"    pub fn role_choices(&self, place:",'''    pub fn profile_role_choices(&self, user: &str) -> Vec<RoleChoice> {
+        #[cfg(feature = "discord")]
+        if self.state.discord_online && self.state.server_settings.is_none()
+            && let Some(place) = self.member_place(user)
+            && self.may_in_server(place, Permission::ManageRoles)
+            && let Some((server, _, _)) = self.discord_place(place)
+        {
+            // Avoid treating an unknown membership as an empty list of roles.
+            let known = self.discord.as_ref()
+                .and_then(|d| d.names.read().shared_roles(&server.id, user)).is_some();
+            if known || self.state.members.iter().flatten()
+                .flat_map(|group| group.iter()).any(|member| member.id == user) {
+                return self.role_choices(place, user);
+            }
+        }
+        let _ = user;
+        Vec::new()
+    }
+
+    pub fn role_choices(&self, place:''')
+pm="profile/mod.rs"
+edit(pm,"pub enum Event {",'''pub enum Event {
+    RolePicker(String),
+    SetServerRole { place: String, user: String, role: String, add: bool },''')
+edit(pm,"pub struct Profiles {","pub struct Profiles {\n    role_picker: Option<String>,")
+edit(pm,"self.card = Some(Card { user, at });","self.role_picker = None;\n        self.card = Some(Card { user, at });")
+edit(pm,"            Event::Befriend(user) =>",'''            Event::RolePicker(user) => {
+                self.role_picker = (self.role_picker.as_ref() != Some(&user)).then_some(user);
+            }
+            Event::SetServerRole { place, user, role, add } => {
+                if cx.state().selected.as_ref() == Some(&place)
+                    && cx.state().profile.as_ref().is_some_and(|p| p.profile.id == user)
+                    && cx.client.app.profile_role_choices(&user).iter()
+                        .any(|c| c.role.id == role && c.grantable && c.held != add) {
+                    self.role_picker = None;
+                    cx.dispatch(Action::ChangeMember {
+                        place, user, change: yapfast_core::chat::MemberChange::Role { role, add },
+                    });
+                }
+            }
+            Event::Befriend(user) =>''')
+body="profile/body.rs"
+edit(body,"    if !profile.roles.is_empty() {",'''    let roles = if matches!(mode, Mode::Card | Mode::Side) && !look.view.loading && !look.view.kept {
+        ctx.app.profile_role_choices(&profile.id)
+    } else { Vec::new() };
+    if !profile.roles.is_empty() || roles.iter().any(|r| r.grantable || r.held) {''')
+edit(body,"role_chips(ctx, shown, &inks),","role_chips(ctx, shown, &inks, roles),")
+edit(body,"fn role_chips<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown, inks: &Inks)", """fn role_chips<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown, inks: &Inks,
+    roles: Vec<yapfast_core::application::RoleChoice>)""")
+edit(body,"    for role in &profile.roles {",'''    let set_role = |role: &str, add| Message::Profile(Event::SetServerRole {
+        place: ctx.state.selected.clone().unwrap_or_default(),
+        user: profile.id.clone(), role: role.to_owned(), add,
+    });
+    let current: Vec<chat::ProfileRole> = if roles.is_empty() {
+        profile.roles.clone()
+    } else {
+        roles.iter().filter(|c| c.held).map(|c| chat::ProfileRole {
+            id: c.role.id.clone(), name: c.role.name.clone(), color: c.role.color,
+        }).collect()
+    };
+    for role in &current {''')
+edit(body,"text(role.name.as_str()).size(12).font(SEMIBOLD).color(ink)","text(role.name.clone()).size(12).font(SEMIBOLD).color(ink)")
+edit(body,"        chips = chips.push(chip);",'''        if roles.iter().any(|c| c.role.id == role.id && c.grantable) {
+            chips = chips.push(row![chip, button(text("−").size(14))
+                .padding([2, 6]).on_press(set_role(&role.id, false))].spacing(2));
+        } else {
+            chips = chips.push(chip);
+        }
+    }
+    if roles.iter().any(|c| c.grantable && !c.held) {
+        let open = ctx.profiles.role_picker.as_ref() == Some(&profile.id);
+        chips = chips.push(button(text(if open { "×" } else { "+" }).size(14))
+            .padding([2, 8]).on_press(Message::Profile(Event::RolePicker(profile.id.clone()))));
+        if open {
+            for c in roles.iter().filter(|c| c.grantable && !c.held) {
+                chips = chips.push(button(text(format!("+ {}", c.role.name)).size(12))
+                    .padding([3, 6]).on_press(set_role(&c.role.id, true)));
+            }
+        }''')
